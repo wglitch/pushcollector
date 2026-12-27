@@ -1,4 +1,8 @@
-# PushCollector 0.1
+# PushCollector 0.2
+
+**PushCollector Arkiv** installeras separat från 0.1 för att skydda tidigare data vid byte av testsignatur. Välj appar och ge notisåtkomst igen. Tidigare poster finns bara i gamla appen. Stäng av gamla appens notisåtkomst efter test för att undvika dubbelinsamling.
+
+Öppna Arkiv för senaste notiser, 50 åt gången. Uppdatera hämtar senaste sidan. Antal per app visar alla lokalt sparade nyhetsnotiser inklusive köade poster. Tryck på ett namn för att läsa just den appens pushar. Skicka testnotis kräver tillstånd att visa notiser. Testet sparas bara om lyssnaren ser det, märks Lokalt test och utesluts från kö, statistik och server. Testposter ligger kvar lokalt.
 
 Pilot för redaktionell bevakning av Android-notiser. [Fristående demo](index.html) med fiktiva händelser och regioner. Ladda ned och öppna filen i webbläsaren. Riktiga data visas separat på serverns startsida, utan automatisk gruppering.
 

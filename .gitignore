@@ -8,3 +8,6 @@ data/
 build/
 local.properties
 __pycache__/
+site/
+*.csv
+!shared/*.csv

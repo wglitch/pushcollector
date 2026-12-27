@@ -42,7 +42,7 @@ class Handler(BaseHTTPRequestHandler):
 
     def do_GET(self):
         if self.path in ("/", "/demo"):
-            return self.reply((ROOT / ("live.html" if self.path == "/" else "index.html")).read_bytes(), html=True)
+            return self.reply((ROOT / ("live.html" if self.path == "/" else "demo.html")).read_bytes(), html=True)
         if self.path != "/api/pushes":
             return self.reply({},404)
         if not self.authorized(READ):

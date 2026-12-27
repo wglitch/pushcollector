@@ -1,148 +1,31 @@
-<!doctype html><html lang="sv"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>PushCollector · Demo</title>
+<!doctype html><html lang="sv"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>PushCollector · Arkiv</title>
 <style>
-*{box-sizing:border-box}body{margin:0;background:#0a0e14;color:#edf1f7;font:14px system-ui;--line:#28303c;--green:#aafa70;color-scheme:dark}header,nav,footer,.row,button,label{display:flex;align-items:center;gap:12px}header,nav,footer{padding:0 2vw}header{height:68px;border-bottom:1px solid var(--line);background:#10151d}strong{font-size:21px;letter-spacing:-.9px;margin-right:3vw}svg{width:17px;height:17px;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round;flex:none}button,input,select,label{font:inherit;color:inherit;background:#171e28;border:1px solid #303946;border-radius:7px;padding:9px 13px}button{cursor:pointer;justify-content:center;gap:8px;font-size:13px;font-weight:550}button:hover,article:hover{background:#202a37}header button,.plain{background:none;border:none;color:#9daabc}header button{height:100%;border-radius:0;border-bottom:2px solid transparent}header .on{color:var(--green);border-color:currentColor}.grow{flex:1}.accent{background:var(--green);color:#11200c;border-color:transparent}.accent:hover{background:#c4ff9d}small,time,footer,summary{color:#99a7ba;font-size:12px}time,.mono{font:12px monospace}nav{height:76px}input{background:none;padding:0;border:0;width:100%;outline:none}label{width:min(330px,32vw);color:#adb8c7;background:#111720}label:focus-within{border-color:var(--green)}main{display:flex;gap:14px;padding:0 2vw;overflow:auto;height:calc(100dvh - 182px);scroll-snap-type:x proximity;scrollbar-width:thin}section{flex:1 0 max(291px,calc((96vw - 42px)/4));display:flex;flex-direction:column;overflow:hidden;border:1px solid var(--line);border-radius:11px;background:#101620;scroll-snap-align:center}h3{margin:0;padding:16px 14px;border-top:3px solid var(--c);background:#19212d;font-size:16px}h3 span{color:var(--c);font:12px monospace;padding:3px 6px;background:#0003;border-radius:4px}.list{overflow:auto;padding:9px;scrollbar-width:thin;scrollbar-color:#303948 transparent}article{padding:14px;background:#171e28;border:1px solid #28313e;border-radius:8px;margin-bottom:9px;cursor:pointer}article .row{gap:9px}i{display:grid;place-items:center;width:29px;height:29px;border-radius:6px;font:bold 12px Arial;letter-spacing:-.6px}b{font-size:13px}p{line-height:1.46;margin:10px 0 2px;font-size:15px}.plain{padding:3px}.saved,.live{color:var(--green)}.saved svg{fill:currentColor}.link{color:#94bbff;background:none;border:none;padding:0;margin-top:12px;font-size:12px}.link:hover{text-decoration:underline}footer{height:38px}dialog{background:#141c27;border:1px solid #354050;border-radius:14px;padding:22px;width:min(510px,94vw);color:inherit}dialog::backdrop{background:#03060aca}h2{margin:0;font-size:19px}dialog .row{margin-bottom:16px}select,dialog label{width:100%;margin:8px 0 18px}.wide{max-width:850px;margin:auto;width:100%;height:100%;overflow:auto}.wide article{margin:0 0 12px}.demo{color:#f5c27b;background:#ffb35412;padding:5px 9px;border-radius:5px;font:11px monospace;letter-spacing:1px}
-@media(max-width:850px){header,nav{flex-wrap:wrap;height:auto;padding:10px;gap:6px}header button{height:36px;padding:6px}header strong{margin:0}header .grow{display:none}header .demo{margin-left:auto;order:-1}header strong,header>svg{order:-2}header:before{content:'';flex-basis:100%}header time,nav small{display:none}label{width:100%}nav .grow{display:none}nav button{flex:1}main{height:calc(100dvh - 237px)}section{flex-basis:min(90vw,360px)}footer{font-size:10px}}
-
-body{height:100dvh;display:flex;flex-direction:column}main{flex:1;min-height:0}header,nav,footer{flex-shrink:0}
-#filters{display:flex;align-items:center;gap:8px;padding:0 2vw 13px;flex-wrap:wrap}
-#filters select{margin:0;width:auto;font-size:13px;padding:7px}
-#filters[hidden]{display:none}
-section article,.wide article[class]{background:#272c33;border-color:#393f47}
-article.new,.wide article.new{background:#28483c;border-color:#426857}
-article.update,.wide article.update{background:#4b402d;border-color:#695b41}
-article.repeat,.wide article.repeat{background:#191e25;border-color:#282e36;color:#b8c0cb}
-article[class]:hover{box-shadow:inset 0 0 0 1px #ffffff55}
-article[class] time,article[class] .plain,article[class] .link{color:#c6ced7}
-.signals{display:flex;gap:9px;flex-wrap:wrap;margin-top:10px;font-size:10px;font-weight:650;letter-spacing:.7px;color:#d4d8de;align-items:center}
-.signals:empty{display:none}.hot{color:#ffb6b2}.hot:before{content:"● ";color:#ee948e}
-@media(max-width:600px){#filters{gap:4px}#filters select,#filters button{font-size:12px;padding:6px}#filters small{display:none}}
+*{box-sizing:border-box}body{margin:auto;max-width:1390px;background:#0d1118;color:#eff3fa;font:15px/1.5 system-ui;color-scheme:dark;padding:0 3vw 60px}
+header,nav,.line{display:flex;align-items:center;gap:12px;flex-wrap:wrap}
+header{padding:24px 0;border-bottom:1px solid #2a3240}strong{font-size:23px;letter-spacing:-1px;margin-right:auto}
+svg{vertical-align:middle;margin-right:10px}a,summary{color:#b4cfed;cursor:pointer}
+button,input,select{font:inherit;background:#1a222f;color:inherit;padding:9px 13px;border:1px solid #354050;border-radius:8px;max-width:100%}
+button,select{cursor:pointer}button:hover{border-color:#b4cfed}#import{background:#aff487;color:#13210c;font-weight:650}
+nav{margin:22px 0 12px}#query{flex:1;min-width:160px}small,time,#counts,#notice{color:#afbed1;font-size:13px}
+#counts{margin:12px 0}#notice{color:#f4cd94}
+#layout{display:grid;grid-template-columns: minmax(0,1.5fr) minmax(310px,1fr);gap:24px;margin-top:22px}
+aside,article{background:#171e28;border:1px solid #2b3544;padding:18px;border-radius:12px;margin-bottom:12px;overflow-wrap:anywhere}
+aside{align-self:start}h2{font-size:17px;margin:0 0 14px}h3{font-size:16px;margin:9px 0 0}p{white-space:pre-wrap;margin:6px 0}
+time,.line span{margin-left:auto;font-variant-numeric:tabular-nums}#apps button{display:flex;width:100%;margin:7px 0;text-align:left;background:linear-gradient(90deg,#284439 var(--share),#1a222f var(--share))}
+#hours{height:92px;display:flex;gap:3px;align-items:end}#hours button{background:#78abc8;flex:1;padding:0;border:none;border-radius:3px 3px 0 0}#hours button:hover{background:#aff487}
+#zone{border:1px dashed #465466;padding:13px;border-radius:10px;color:#aab8cb}#zone.active{border-color:#aff487}details{margin-top:18px}
+@media(max-width:780px){#layout{display:flex;flex-direction:column}aside{width:100%}#apps{max-height:210px;overflow:auto}}
 </style>
-<header><svg style="width:34px;height:34px;color:var(--green)" viewBox="0 0 32 32"><rect width="32" height="32" rx="9" fill="currentColor" stroke="none"/><path stroke="#10200c" stroke-width="2.5" d="M5 17h5l4-10 4 18 4-11 2 3h3"/></svg><strong>PushCollector</strong><div id="tabs" style="display:contents"></div><div class="grow"></div><span class="demo">DEMO</span><time id="clock"></time></header>
-<nav><label id="search"><input type="search" placeholder="Sök pushar eller medier…" aria-label="Sök"></label><small id="stats"></small><div class="grow"></div><button id="pause"></button><button id="add" class="accent">＋ Lägg till kolumn</button></nav>
-<div id="filters"><small>Visa</small><select id="mode" aria-label="Visa pushar"><option>Alla pushar</option><option>Nya händelser och uppgifter</option><option>Endast nya händelser</option></select>
-<small>Jämför med</small><select id="scope" aria-label="Jämförelse"><option>Hela världen</option><option>Norden</option><option>Sverige</option><option>Ej pushat av oss</option></select>
-<button id="radar">＋ Nyhetsradar</button><button onclick="help()">Färgguide</button></div><main></main><footer><span class="live" id="status"></span> Simulerade mobilpushar<div class="grow"></div>Mottagningstid · Stockholm</footer><dialog></dialog>
-<script>
-const $=s=>document.querySelector(s),main=$('main'),modal=$('dialog'),paths=['M3 4h7v16H3z M14 4h7v16h-7z','M3 12h5l3-9 4 18 3-9h3','M6 3h12v18l-6-4-6 4z','M17 10a7 7 0 1 1-14 0 7 7 0 1 1 14 0M15 15l6 6','M8 5v14M16 5v14','M6 4l13 8-13 8z','M9 15l6-6M10 7l2-2a5 5 0 0 1 7 7l-2 2M14 17l-2 2a5 5 0 0 1-7-7l2-2','M4 7h16M4 17h16M9 4v6M15 14v6']
-const icon=n=>'<svg viewBox="0 0 24 24"><path d="'+paths[n]+'"/></svg>'
-$('#search').insertAdjacentHTML('afterbegin',icon(3))
-const regions=['Sverige','Övriga Norden','Övriga Europa','Nordamerika','Asien','Afrika','Sydamerika','Oceanien','Alla regioner','Nyhetsradar'],colors=['74afff','45dfc3','ba99ff','ffab70','f295bf','efdd71','80dc91','73d3ff','ffffff','aafa70']
-const sources=`SVT Nyheter|svt|ed304b,Omni|O|146af4,Dagens Nyheter|DN|ffffff,Aftonbladet|AB|ffde19,Sveriges Radio|SR|167455,Expressen|E|ef3043,Vår redaktion|Vi|aafa70
-NRK|NRK|167ddd,VG|VG|ed1c2b,Yle|yle|00a1bd,DR Nyheder|DR|e22132,TV 2|TV2|df3434,HBL|HBL|ffffff
-BBC News|BBC|bd071a,Le Monde|M|ffffff,Der Spiegel|S|f44019,The Guardian|G|073b80,El País|EP|ffffff,Sky News|sky|db1728
-CNN|CNN|cc0618,The New York Times|T|ffffff,Associated Press|AP|ffffff,NBC News|NBC|235db5,CBC News|CBC|da1932,Reuters|R|fa7216
-NHK|NHK|ffffff,CNA|CNA|d71a22
-News24|24|235dab,Daily Nation|N|ffffff
-O Globo|OG|2163ac,Clarín|C|d82235
-ABC Australia|ABC|ffffff,RNZ|RNZ|b82425`.split('\n').map(l=>l.split(',').map(s=>s.split('|')))
-const topics=['ECB:s räntebesked','Tågstopp i södra Sverige','Vädervarning i Norge','Rymdsonden når Mars','Handelssamtal i Genève','Strömavbrott i London','Havsavtal i hamn','Börserna stiger']
-const data=`0|0|0|ECB sänker styrräntan med 0,25 procentenheter – andra sänkningen i år
-1|0|2|Farevarsel for kraftig vind langs kysten – flere ferger innstilt
-2|0|0|European Central Bank cuts interest rates by a quarter point
-3|0|3|NASA confirms successful landing on Mars after seven-month journey
-0|1|1|Stopp i tågtrafiken mellan Malmö och Lund efter elfel
-1|1|0|Den europeiske sentralbanken setter ned renten
-2|1|0|La BCE baisse ses taux directeurs de 0,25 point
-3|1|4|Trade talks resume in Geneva as negotiators seek a deal
-0|2|0|Räntan sänks i euroområdet – så påverkas svenska hushåll
-1|2|3|Rymdsonden har landat på Mars – första bilderna väntas i kväll
-2|2|4|Neue Verhandlungen im Handelsstreit in Genf begonnen
-3|2|0|European central bank lowers benchmark rate again
-0|3|2|Ovädret drar in över Norge – tusentals utan ström
-1|3|1|Togtrafik i Sydsverige ramt af strømsvigt
-2|3|5|Thousands of homes without power in east London
-3|3|3|First signal received from NASA’s new Mars lander
-0|4|3|Ny sond på Mars ska leta efter spår av vatten
-1|4|2|Storm på vej mod Norge – færger aflyst
-2|4|6|Acuerdo histórico para proteger los océanos
-3|4|6|Nations agree on new protections for marine habitats
-0|5|1|Tågkaos i Skåne – ersättningsbussar sätts in
-1|5|4|Handelssamtalen i Genève återupptas i dag
-2|5|5|Power cut disrupts transport across east London
-3|5|7|Global stocks climb as investors welcome rate cut
-0|6|3|Marslandningen lyckades – forskarna jublar
-4|0|3|NASAの探査機が火星に着陸
-4|1|7|Asian markets rally as technology shares gain
-5|0|6|Coastal states sign landmark ocean deal
-5|1|4|Trade delegates return to Geneva
-6|0|6|Países assinam acordo para proteger oceanos
-6|1|3|La nueva sonda de la NASA llegó a Marte
-7|0|6|New ocean treaty signed after marathon talks
-7|1|3|NASA lands probe on Mars`
-let ended=false,start=Date.now(),view=0,cols=JSON.parse(localStorage.cols||'[0,1,2,3]'),marks=JSON.parse(localStorage.marks||'[]'),running=true
-function parse(line,id,t){let [r,s,e,msg]=line.split('|');return {r:+r,s:+s,e:+e,msg,id,t,src:sources[r][s]}}
-let feed=data.split('\n').map((l,i)=>parse(l,i,start-1000*(8+i*7+Math.max(0,i-12)*23)))
-feed.unshift(parse('2|0|0|ECB cuts rates by a quarter point',91,start-6000),parse('0|4|8|Ny nationalpark föreslås i Jämtland',90,start-4000))
-feed.sort((a,b)=>b.t-a.t)
-topics.push('Ny nationalpark i Jämtland')
-const next=`0|6|0|ECB sänker räntan med en kvarts procentenhet
-2|3|0|ECB cuts rates again amid slower growth
-3|5|4|Trade negotiators meet in Geneva for fresh round of talks
-1|2|0|Europeiska centralbanken sänker räntan igen
-0|0|1|Tågstoppet i Skåne väntas pågå till kvällen
-2|0|5|Power restored to parts of east London
-3|0|6|New international agreement aims to protect marine life
-0|1|3|Första bilden från Mars har nått jorden
-1|0|3|NASA deler første bilde fra Mars
-0|6|1|Tågtrafiken mellan Malmö och Lund igång igen`.split('\n')
-const fmt=t=>new Date(t).toLocaleTimeString('sv-SE',{timeZone:'Europe/Stockholm'}),q=$('input')
-function group(e){let seen=new Set;return feed.filter(x=>x.e===e).reverse().filter(x=>!seen.has(x.src)&&seen.add(x.src))}
-function logo(x){let [,a,c]=x.src;return '<i style="background:#'+c+';color:'+(['ffffff','ffde19','aafa70'].includes(c)?'#111':'white')+'">'+a+'</i>'}
-const mode=$('#mode'),scope=$('#scope')
-function refresh(){render();document.querySelectorAll('.list').forEach(l=>l.scrollTop=0)}
-mode.onchange=scope.onchange=refresh
-$('#radar').onclick=()=>{if(!cols.includes(9)){cols.unshift(9);localStorage.cols=JSON.stringify(cols);render()}main.children[cols.indexOf(9)].scrollIntoView({inline:'start'})}
-function help(){openBox('Så läser du flödet',`<p class="live">Grönt · Ny händelse</p>Första pushen bland bevakade medier i valt område. Nyhetsradar visar dessa från hela det valda området, även utanför dina kolumner.
-<p style="color:#ffce66">Gult · Ny uppgift</p>Första pushen med en ny detalj i en känd händelse. Uppgifterna är förhandsmärkta i demon.
-<p>Neutral eller nedtonad</p>En annan källa rapporterar samma sak. En upprepning från samma källa tonas ned.
-<p class="hot">Rött · Snabb spridning</p>Minst fem olika medier i hela flödet har pushat om händelsen inom två minuter. Markeringen ligger kvar.
-<p>Ej pushat av oss</p>Visar globala händelser där Vår redaktion saknar en push. Alla tider avser mottagning i demon.`)}
-// Simulerade uppgifter inom respektive händelse
-function fact(x){return ({0:'andra',1:'färjor',17:'färjor',20:'bussar',4:'el',9:'bilder',104:'prognos',105:'återställt',107:'foto',108:'foto',109:'trafik'})[x.id]||'grund'}
-function classify(){
- const seen=new Map(),own=new Set(feed.filter(x=>x.s===6).map(x=>x.e))
- for(const x of [...feed].reverse()){
-  x.visible=[true,x.r<=1,x.r===0,!own.has(x.e)][scope.selectedIndex]
-  x.kind=''
-  if(!x.visible&&view===0)continue
-  let facts=seen.get(x.e)||new Map(),key=fact(x),media=facts.get(key)||new Set()
-  x.kind=!facts.size?'new':!media.size?'update':media.has(x.src)?'repeat':''
-  media.add(x.src);facts.set(key,media);seen.set(x.e,facts)
- }
-}
-function hot(e){const g=group(e);return g.some((x,i)=>i>=4&&x.t-g[i-4].t<=120000)}
-function card(x){let n=group(x.e).length;return `<article class="${x.kind}" tabindex="0" onclick="detail(${x.id})" onkeydown="if(event.target===this&&event.key==='Enter')this.click()"><div class="row">${logo(x)}<b class="grow">${x.src[0]}</b><time>${fmt(x.t)}</time><button title="Spara push" class="plain ${marks.includes(x.id)?'saved':''}" onclick="event.stopPropagation();bookmark(${x.id})">${icon(2)}</button></div><div class="signals">${({new:'NY HÄNDELSE',update:'NY UPPGIFT',repeat:'UPPREPNING'})[x.kind]||''}${hot(x.e)?'<span class="hot">SNABB SPRIDNING</span>':''}</div><p>${x.msg}</p>${n>1?'<button class="link">'+icon(6)+n+' medier</button>':''}</article>`}
-function bookmark(id){marks=marks.includes(id)?marks.filter(i=>i!==id):marks.concat(id);localStorage.marks=JSON.stringify(marks);render()}
-function openBox(title,html){modal.innerHTML='<div class="row"><h2 class="grow">'+title+'</h2><button aria-label="Stäng" onclick="modal.close()">✕</button></div>'+html;modal.showModal()}
-function detail(id){let x=feed.find(x=>x.id===id),g=group(x.e)
-openBox(topics[x.e],`<small>Vald push · ${x.src[0]} · ${fmt(x.t)}</small><p>${x.msg}</p><br><div class="row">Första mottagna push per medium</div>`+g.map((a,i)=>`<div class="row ${a.s===6?'live':''}">${logo(a)}<b class="grow">${a.src[0]}</b><time>${fmt(a.t)}</time><span class="mono">${i?'+'+Math.round((a.t-g[0].t)/1000)+' s':'Först'}</span></div>`).join('')+'<small>Simulerade tider på telefonen. Leveransfördröjningar kan påverka ordningen. Grupperingen är förinställd.</small>')}
-function edit(i){openBox(i===cols.length?'Ny kolumn':'Ändra kolumn','Region<select>'+regions.map((r,j)=>'<option value="'+j+'" '+(cols[i]===j?'selected':cols.includes(j)?'disabled':'')+'>'+r+'</option>').join('')+'</select><div class="row"><button class="accent" onclick="change('+i+',Number(document.querySelector(\'dialog select\').value))">Spara</button>'+(cols.length>1&&i<cols.length?'<button onclick="change('+i+')">Ta bort</button>':'')+'</div>')}
-function change(i,v){if(v===undefined)cols.splice(i,1);else cols[i]=v;localStorage.cols=JSON.stringify(cols);modal.close();render();if(i===cols.length-1)main.scrollLeft=main.scrollWidth}
-function render(){
-if(ended){$('#pause').textContent='Starta om'};let scroll=[...document.querySelectorAll('.list,.wide')].map(a=>a.scrollTop)
-$('#tabs').innerHTML=['Liveflöde','Händelser','Sparade'].map((s,i)=>`<button class="${view===i?'on':''}" onclick="view=${i};render()">${icon(i)}${s}</button>`).join('')
-$('#filters').hidden=!!view
-$('#radar').textContent=cols.includes(9)?'Visa nyhetsradar':'＋ Nyhetsradar'
-classify()
-let f=feed.filter(x=>(view||x.visible&&(!mode.selectedIndex||x.kind==='new'||mode.selectedIndex===1&&x.kind==='update'))&&(view!==2||marks.includes(x.id))&&(x.src[0]+' '+x.msg+' '+topics[x.e]).toLowerCase().includes(q.value.toLowerCase().trim()))
-$('#stats').textContent=f.length+' pushar · '+new Set(f.map(x=>x.src)).size+' medier totalt'
-$('#add').style.display=view||cols.length===regions.length?'none':''
-$('#pause').innerHTML=ended?'Starta om':icon(running?4:5)+(running?'Pausa':'Fortsätt')
-$('#status').textContent=ended?'Demo klar':running?'● LIVE':'Ⅱ PAUS'
-let empty='<center style="padding:30px;color:#99a7ba">Inga pushar att visa</center>'
-main.innerHTML=view?'<div class="wide">'+((view===2?f.map(card):[...new Set(f.map(x=>x.e))].map(e=>{
-let g=group(e),a=g.find(x=>x.s===6);return `<article tabindex="0" onkeydown="if(event.key==='Enter')this.click()" onclick="detail(${g[0].id})"><small>${g.length} medier · Först ${g[0].src[0]} kl. ${fmt(g[0].t)}</small><p>${topics[e]}</p><div class="link">${a?'Vår redaktion · plats '+(g.indexOf(a)+1)+' · +'+Math.round((a.t-g[0].t)/1000)+' s':'Jämför tider'} →</div></article>`})).join('')||empty)+'</div>':cols.map((r,i)=>{
-let a=f.filter(x=>r===9?x.kind==='new':r===8||x.r===r)
-return `<section style="--c:#${colors[r]}"><h3 class="row">${regions[r]} <span>${a.length}</span><div class="grow"></div><button class="plain" title="Ändra kolumn" onclick="edit(${i})">${icon(7)}</button></h3><div class="list">${a.map(card).join('')||empty}</div></section>`}).join('')
-document.querySelectorAll('.list,.wide').forEach((a,i)=>a.scrollTop=scroll[i]||0)
-}
-$('#add').onclick=()=>edit(cols.length)
-$('#pause').onclick=()=>{running=!running;render()}
-q.oninput=render
-function tick(){$('#clock').textContent=fmt(Date.now())}
-tick();setInterval(tick,1000);render()
-let count=0
-setInterval(()=>{if(!running||modal.open)return
-if(count===next.length){ended=true;running=false;render();$('#status').textContent='Demo klar';$('#pause').textContent='Starta om';$('#pause').onclick=()=>location.reload();return}
-feed.unshift(parse(next[count],100+count++,Date.now()));render()},20000)
-</script></html>
+<header><strong><svg width="32" height="32"><rect width="32" height="32" rx="9" fill="#aff487"/><path stroke="#10200c" fill="none" stroke-width="2.5" d="M5 17h5l4-10 4 18 4-11 2 3h3"/></svg>PushCollector</strong><a href="demo.html">Demo</a>
+<select id="source" aria-label="Datakälla"><option>Kombinerat</option><option>Gemensamt arkiv</option><option>Lokalt arkiv</option></select>
+<input type="file" id="files" accept=".csv" multiple hidden><button id="import">Importera CSV</button></header>
+<div id="counts"></div><div id="zone">Släpp CSV-filer här. Importen stannar i den här webbläsaren. Lokala poster har företräde vid samma ID.</div>
+<p role="status" id="notice"></p><p id="errors" role="alert"></p>
+<nav><input type="search" placeholder="Sök text eller medium" id="query"><select id="medium" aria-label="Medium"></select>
+<label>Från <input type="date" id="from"></label><label>Till <input type="date" id="to"></label><button id="reset">Återställ filter</button></nav>
+<div id="layout"><div><h2 id="heading"></h2><div id="feed"></div><button id="more">Visa fler</button></div>
+<aside><h2>Aktivitet per timme</h2><div id="hours"></div><div class="line"><small>00</small><span></span><small>12</small><span></span><small>23</small></div>
+<p id="summary"></p><small>Stockholmstid · tryck på en stapel för antal</small><hr><h2>Pushar per medium</h2><div id="apps"></div>
+<details><summary>Hantera arkiv</summary><p>Delade filer i repots shared-mapp blir offentliga. Kontrollera innehållet först.</p><button id="clear">Rensa lokalt arkiv</button></details></aside></div>
+<script type="module" src="archive.mjs"></script></html>

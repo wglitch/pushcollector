@@ -1,14 +1,31 @@
-# PushCollector 0.2
+# PushCollector 0.3
+
+## Utan server
+
+1. Hämta **PushCollector-CSV** från [Android-bygget](https://github.com/wglitch/pushcollector/actions/runs/52178343273). Installera APK:n ur zip-filen. PushCollector CSV installeras separat från Arkiv 0.2. Tillåt notisåtkomst och välj nyhetsappar på nytt. Prova testnotisen. Avaktivera gamla lyssnaren när den nya fungerar. Avinstallera inte gamla appen om du har kvar data.
+2. Välj Exportera CSV och tidsintervall. Idag följer mobilens tidszon. Urvalet avser lokal insamlingstid. Hel och löpande export flyttar startpunkten för nästa löpande export efter sparning. Gränsposter kan återkomma och rensas per ID. Testnotiser ingår aldrig. Exportera regelbundet. Vid serversynk kan skickade poster gallras efter sju dagar.
+3. Öppna [webbarkivet](https://wglitch.github.io/pushcollector/) när Pages är aktivt. Importera en eller flera filer. De sparas i IndexedDB i aktuell webbläsarprofil. Behåll egna säkerhetskopior. Senast importerad post med samma ID vinner lokalt. Kombinerat prioriterar lokala poster framför gemensamma. Olika telefoner kan skapa olika ID för samma nyhet.
+4. För delning, granska rättigheter och innehåll först. **CSV i shared/ blir offentlig och ligger kvar i Git-historiken.** Använd Add file → Upload files i shared/ på main. Varje push bygger om sidan. Vid överlappande gemensamma filer vinner sista raden i alfabetisk filordning. Använd datum i filnamn. Importera CSV på själva webbsidan skickar inget till GitHub. Notera att GitHub Pages-projekt på samma värd delar webbläsarlagring. Använd en separat betrodd domän för känsligt material.
+
+Aktivera Settings → Pages → Source → GitHub Actions och starta vid behov Actions → Webbarkiv → Run workflow. Bygget validerar CSV och genererar site/archive.json och site/manifest.json. Lokalt eller på intern server kör du Node 22+ med `node build.mjs` och testar med `python3 -m http.server 8000 --bind 127.0.0.1 -d site`. Endast site/ behöver publiceras. Inga npm-paket. Demo ligger separat i demo.html. Händelsegruppering finns endast i demon.
+
+CSV är kommaseparerad UTF-8 med kolumnerna id,received,package,app,title,body. Tiden är Unix-millisekunder. Riskabla kalkylbladsfält får en inledande apostrof som tas bort vid import. Undvik att redigera exporten i Excel.
+
+## Frivillig räddning från Arkiv 0.2
+
+Använd endast på din egen testtelefon med debugversionen. Detta kräver en betrodd dator med Android Platform Tools (adb) och Python 3. Aktivera USB-felsökning, anslut med datakabel och godkänn datorn. Tvångsstoppa Arkiv 0.2 när den är inaktiv och kör `python3 export_v02.py`. Skriptet kopierar den lokala databasen och skapar pushcollector-v02.csv i aktuell katalog utan att ändra telefonens data. Appnamn visas som paketnamn. Öppna Arkiv igen om du vill fortsätta samla där, stäng av USB-felsökning och återkalla datorns behörighet. Vid fel, behåll appen installerad.
+
+## Tidigare versioner och valfri synk
 
 **PushCollector Arkiv** installeras separat från 0.1 för att skydda tidigare data vid byte av testsignatur. Välj appar och ge notisåtkomst igen. Tidigare poster finns bara i gamla appen. Stäng av gamla appens notisåtkomst efter test för att undvika dubbelinsamling.
 
 Öppna Arkiv för senaste notiser, 50 åt gången. Uppdatera hämtar senaste sidan. Antal per app visar alla lokalt sparade nyhetsnotiser inklusive köade poster. Tryck på ett namn för att läsa just den appens pushar. Skicka testnotis kräver tillstånd att visa notiser. Testet sparas bara om lyssnaren ser det, märks Lokalt test och utesluts från kö, statistik och server. Testposter ligger kvar lokalt.
 
-Pilot för redaktionell bevakning av Android-notiser. [Fristående demo](index.html) med fiktiva händelser och regioner. Ladda ned och öppna filen i webbläsaren. Riktiga data visas separat på serverns startsida, utan automatisk gruppering.
+Pilot för redaktionell bevakning av Android-notiser. [Fristående demo](demo.html) med fiktiva händelser och regioner. Ladda ned och öppna filen i webbläsaren. Riktiga data visas separat på serverns startsida, utan automatisk gruppering.
 
 ## Starta på telefonen
 
-1. Öppna [Actions](https://github.com/wglitch/pushcollector/actions/workflows/build.yml) inloggad, välj en lyckad körning och hämta PushCollector-test under Artifacts. Packa upp och installera APK-filen på en dedikerad testtelefon med Android 8 eller senare. Tillåt vid behov installation från filhanteraren för detta tillfälle.
+1. Öppna [Actions](https://github.com/wglitch/pushcollector/actions/workflows/build.yml) inloggad, välj en lyckad körning och hämta PushCollector-CSV under Artifacts. Packa upp och installera APK-filen på en dedikerad testtelefon med Android 8 eller senare. Tillåt vid behov installation från filhanteraren för detta tillfälle.
 2. Installera nyhetsappar och aktivera deras notiser. Markera bara önskade appar i PushCollector. Ge notisåtkomst via knappen. Android ger bred åtkomst till notiser, appen filtrerar på paketnamn innan texten läses. Vissa telefoner begränsar åtkomsten för sidoladdade appar.
 3. Lämna serverfälten tomma. Vänta på en ny push och tryck på Uppdatera status. Kontrollera att antalet i kö ökar. Android kan begränsa bakgrundskörning. Testa även med släckt skärm och efter omstart.
 4. Ange senare serverns HTTPS-adress och PC_WRITE. Spara och synka skickar även hela tidigare kön, inklusive redan insamlade notiser från appar som sedan avmarkerats. Kontrollera via läsvyn.

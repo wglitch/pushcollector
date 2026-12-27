@@ -136,7 +136,8 @@ class Main: Activity() {
                                 val fields=listOf(d.getString("id"),d.getLong("received").toString(),pkg,name,d.getString("title"),d.getString("body"))
                                 out.write(fields.joinToString(",") { value ->
                                     val safe=if(value.startsWith("'") || value.trimStart().firstOrNull() in listOf('=','+','-','@')) "'"+value else value
-                                    "\\""+safe.replace("\\"","\\"\\"")+"\\""
+                                    val quote=34.toChar().toString()
+                                    quote+safe.replace(quote,quote+quote)+quote
                                 }+"\r\n")
                                 count++
                             }

@@ -1,0 +1,10 @@
+data/
+*.db*
+*.sqlite*
+*.jks
+*.keystore
+.env*
+.gradle/
+build/
+local.properties
+__pycache__/

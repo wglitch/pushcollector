@@ -9,8 +9,8 @@ android {
     defaultConfig {
         minSdk 26
         targetSdk 35
-        applicationId 'se.pushcollector.archive'
-        versionCode 2
-        versionName '0.2'
+        applicationId 'se.pushcollector.csv'
+        versionCode 3
+        versionName '0.3'
     }
 }

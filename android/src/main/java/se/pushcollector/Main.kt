@@ -89,6 +89,79 @@ class Listener: NotificationListenerService() {
     }
 }
 class Main: Activity() {
+    private fun chooseExport() {
+        val options=arrayOf("Idag","Senaste 24 timmarna","Senaste 7 dagarna","Hela arkivet","Sedan senaste fullständiga eller löpande export")
+        AlertDialog.Builder(this).setTitle("Spara CSV utan testnotiser")
+            .setItems(options) { _,choice ->
+                val now=System.currentTimeMillis()
+                val from=when(choice) {
+                    0 -> java.time.LocalDate.now().atStartOfDay(java.time.ZoneId.systemDefault()).toInstant().toEpochMilli()
+                    1 -> now-86400000L
+                    2 -> now-604800000L
+                    3 -> 0L
+                    else -> config.getLong("checkpoint",0L)
+                }
+                config.edit().putLong("from",from).putLong("until",now).putBoolean("advance",choice>=3).apply()
+                val stamp=java.time.LocalDateTime.now().format(java.time.format.DateTimeFormatter.ofPattern("yyyyMMdd_HHmmss"))
+                startActivityForResult(Intent(Intent.ACTION_CREATE_DOCUMENT).apply {
+                    addCategory(Intent.CATEGORY_OPENABLE)
+                    type="text/csv"
+                    putExtra(Intent.EXTRA_TITLE,"pushcollector_$stamp.csv")
+                },73)
+            }.show()
+    }
+
+    override fun onActivityResult(request:Int,result:Int,data:Intent?) {
+        super.onActivityResult(request,result,data)
+        if(request!=73 || result!=RESULT_OK) return
+        val uri=data?.data ?: return
+        val from=config.getLong("from",0L)
+        val until=config.getLong("until",0L)
+        val advance=config.getBoolean("advance",false)
+        disk.execute {
+            try {
+                var count=0
+                val names=mutableMapOf<String,String>()
+                checkNotNull(contentResolver.openOutputStream(uri,"wt")).bufferedWriter(Charsets.UTF_8).use { out ->
+                    out.write("\uFEFFid,received,package,app,title,body\r\n")
+                    Store(applicationContext).use { store ->
+                        store.readableDatabase.rawQuery("SELECT payload FROM queue WHERE sent!=2 AND created>=? AND created<=? ORDER BY created",
+                            arrayOf(from.toString(),until.toString())).use { rows ->
+                            while(rows.moveToNext()) {
+                                val d=JSONObject(rows.getString(0))
+                                val pkg=d.getString("package")
+                                val name=names.getOrPut(pkg) {
+                                    runCatching { packageManager.getApplicationLabel(packageManager.getApplicationInfo(pkg,0)).toString() }.getOrDefault(pkg)
+                                }
+                                val fields=listOf(d.getString("id"),d.getLong("received").toString(),pkg,name,d.getString("title"),d.getString("body"))
+                                out.write(fields.joinToString(",") { value ->
+                                    val safe=if(value.startsWith("'") || value.trimStart().firstOrNull() in listOf('=','+','-','@')) "'"+value else value
+                                    "\\""+safe.replace("\\"","\\"\\"")+"\\""
+                                }+"\r\n")
+                                count++
+                            }
+                        }
+                    }
+                }
+                if(advance) config.edit().putLong("checkpoint",until).apply()
+                runOnUiThread {
+                    if(!isFinishing && !isDestroyed) AlertDialog.Builder(this).setTitle("$count pushar sparade")
+                        .setMessage("Kontrollera innehållet innan du delar. Filer på GitHub blir offentliga.")
+                        .setNegativeButton("Klar",null).setPositiveButton("Dela CSV") { _,_ ->
+                            val send=Intent(Intent.ACTION_SEND).apply {
+                                type="text/csv"
+                                putExtra(Intent.EXTRA_STREAM,uri)
+                                clipData=ClipData.newRawUri("CSV",uri)
+                                addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                            }
+                            startActivity(Intent.createChooser(send,"Dela CSV"))
+                        }.show()
+                }
+            } catch (_:Exception) {
+                runOnUiThread { Toast.makeText(this,"Export misslyckades. Välj en annan plats.",Toast.LENGTH_LONG).show() }
+            }
+        }
+    }
     private fun archive(counts:Boolean) {
         startActivity(Intent(this,Archive::class.java).putExtra("counts",counts))
     }
@@ -144,9 +217,10 @@ class Main: Activity() {
         fun button(s:String, action:()->Unit) {
             box.addView(Button(this).apply { text=s; setOnClickListener { action() } })
         }
-        label("PushCollector Arkiv  /  0.2").textSize=26f
+        label("PushCollector CSV  /  0.3").textSize=26f
         info=label("")
         button("Arkiv · senaste pushar") { archive(false) }
+        button("Exportera CSV") { chooseExport() }
         button("Antal per app") { archive(true) }
         button("Skicka testnotis") { testNotification() }
         button("Ge notisåtkomst") { startActivity(Intent("android.settings.ACTION_NOTIFICATION_LISTENER_SETTINGS")) }

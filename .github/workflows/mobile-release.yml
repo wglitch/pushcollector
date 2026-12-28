@@ -1,0 +1,16 @@
+name: Publish signed Android 0.5
+on:
+  push:
+    branches: [publish/mobile-05]
+permissions:
+  contents: write
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+      - run: |
+          echo 'cd4e5a11b02c51400a8d0b5ff574bce6c5d2d5d489c10e39c6b40c196696f6ed  dist/PushCollector.apk' | sha256sum -c -
+          gh release create v0.5 dist/PushCollector.apk --target 54314b31c3925a34857c988d178b44c2892ab5e5 --title 'PushCollector Mobil 0.5' --notes 'Uppdatera Mobil 0.4 utan avinstallation. Återläser aktiva notiser från valda appar och markerar nytillkomna poster i arkivet.'
+        env:
+          GH_TOKEN: ${{ github.token }}

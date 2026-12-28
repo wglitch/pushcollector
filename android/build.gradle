@@ -5,12 +5,13 @@ plugins {
 android {
     namespace 'se.pushcollector'
     compileSdk 35
+    buildFeatures { buildConfig true }
     compileOptions { sourceCompatibility JavaVersion.VERSION_17; targetCompatibility JavaVersion.VERSION_17 }
     defaultConfig {
         minSdk 26
         targetSdk 35
-        applicationId 'se.pushcollector.csv'
-        versionCode 3
-        versionName '0.3'
+        applicationId 'se.pushcollector.mobile'
+        versionCode 4
+        versionName '0.4'
     }
 }

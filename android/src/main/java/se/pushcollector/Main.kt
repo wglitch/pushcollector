@@ -62,12 +62,49 @@ private fun Context.sync(done: () -> Unit = {}) {
 }
 class Retry: JobService() {
     override fun onStartJob(p: JobParameters): Boolean {
+        Health.reconnect(this)
         sync { jobFinished(p,false) }
         return true
     }
     override fun onStopJob(p: JobParameters) = true
 }
+private object Health {
+    @Volatile var online=false
+    @Volatile var revision=0L
+    private var requested=-60000L
+    fun time()=java.time.LocalDateTime.now().format(java.time.format.DateTimeFormatter.ofPattern("dd/MM HH:mm:ss"))
+    fun record(c:Context,event:String) {
+        val lines=(time()+"  "+event+"\n"+c.config.getString("history","")).lines().take(30)
+        c.config.edit().putString("history",lines.joinToString("\n")).apply()
+    }
+    fun reconnect(c:Context) {
+        val now=android.os.SystemClock.elapsedRealtime()
+        val component=ComponentName(c,Listener::class.java)
+        if(online || now-requested<30000 || !c.getSystemService(NotificationManager::class.java)
+            .isNotificationListenerAccessGranted(component)) return
+        requested=now
+        runCatching { NotificationListenerService.requestRebind(component) }
+            .onSuccess { record(c,"Återanslutning begärd") }
+            .onFailure { record(c,"Kunde inte återansluta") }
+    }
+}
 class Listener: NotificationListenerService() {
+    override fun onListenerConnected() {
+        super.onListenerConnected()
+        Health.online=true
+        Health.record(this,"Ansluten")
+    }
+    override fun onListenerDisconnected() {
+        super.onListenerDisconnected()
+        Health.online=false
+        Health.record(this,"Frånkopplad")
+        Health.reconnect(this)
+    }
+    override fun onDestroy() {
+        if(Health.online) Health.record(this,"Tjänsten stoppades")
+        Health.online=false
+        super.onDestroy()
+    }
     override fun onNotificationPosted(n: StatusBarNotification) {
         val pkg = n.packageName
         val test = pkg == packageName && n.notification.channelId == "local_test"
@@ -84,6 +121,8 @@ class Listener: NotificationListenerService() {
             Store(applicationContext).use {
                 it.writableDatabase.execSQL("INSERT INTO queue(payload,created,source,sent) VALUES(?,?,?,?)",arrayOf(data.toString(),System.currentTimeMillis(),pkg,if(test) 2 else 0))
             }
+            config.edit().putString("last",Health.time()+(if(test) " · test" else "")).apply()
+            Health.revision++
             if (!test) sync()
         }
     }
@@ -113,6 +152,10 @@ class Main: Activity() {
 
     override fun onActivityResult(request:Int,result:Int,data:Intent?) {
         super.onActivityResult(request,result,data)
+        if(request==74 && result==RESULT_OK) {
+            data?.data?.let { importSelection(it) }
+            return
+        }
         if(request!=73 || result!=RESULT_OK) return
         val uri=data?.data ?: return
         val from=config.getLong("from",0L)
@@ -184,9 +227,11 @@ class Main: Activity() {
             Toast.makeText(this,"Aktivera appens testnotiser i Inställningar",Toast.LENGTH_LONG).show()
             return
         }
-        manager.notify(42,Notification.Builder(this,channel.id)
+        val testId=config.getInt("testId",100)+1
+        config.edit().putInt("testId",testId).apply()
+        manager.notify(testId,Notification.Builder(this,channel.id)
             .setSmallIcon(android.R.drawable.ic_dialog_info)
-            .setContentTitle("Testnotis")
+            .setContentTitle("Testnotis #$testId")
             .setContentText("Syns detta i arkivet fungerar notislyssnaren.")
             .setAutoCancel(true).build())
         Toast.makeText(this,"Kontrollera testet i Arkiv",Toast.LENGTH_LONG).show()
@@ -197,19 +242,56 @@ class Main: Activity() {
         if (code==42 && results.firstOrNull()==0) testNotification()
         else Toast.makeText(this,"Tillåt notiser för att skicka test",Toast.LENGTH_LONG).show()
     }
+    private fun importSelection(uri:android.net.Uri) {
+        disk.execute {
+            try {
+                val found=mutableSetOf<String>()
+                checkNotNull(contentResolver.openInputStream(uri)).bufferedReader().use { reader ->
+                    require(reader.readLine().removePrefix("\uFEFF")=="id,received,package,app,title,body")
+                    var inside=false
+                    val start=Regex("""^"[0-9a-f-]{36}","[0-9]+","([A-Za-z0-9_.]+)",""")
+                    reader.forEachLine { line ->
+                        if(!inside) start.find(line)?.let { found.add(it.groupValues[1]) }
+                        if(line.count { it=='"' }%2!=0) inside=!inside
+                    }
+                }
+                runOnUiThread {
+                    if(isDestroyed || isFinishing) return@runOnUiThread
+                    val choices=boxes.filterKeys { it in found }
+                    if(choices.isEmpty()) Toast.makeText(this,"Inga matchande appar",Toast.LENGTH_LONG).show()
+                    else AlertDialog.Builder(this).setTitle("Markera "+choices.size+" appar?")
+                        .setMessage(choices.values.joinToString("\n"){ it.text.toString().substringBefore("\n") })
+                        .setPositiveButton("Markera"){ _,_-> choices.values.forEach { it.isChecked=true } }
+                        .setNegativeButton("Avbryt",null).show()
+                }
+            } catch(_:Exception) {
+                runOnUiThread { Toast.makeText(this,"Välj en CSV-export från PushCollector",Toast.LENGTH_LONG).show() }
+            }
+        }
+    }
+    private val boxes=mutableMapOf<String,CheckBox>()
+    private lateinit var indicator:TextView
     private lateinit var info: TextView
     private fun refresh() {
         val enabled = getSystemService(NotificationManager::class.java)
             .isNotificationListenerAccessGranted(ComponentName(this,Listener::class.java))
+        val connected=enabled && Health.online
+        indicator.text=if(connected) "● Lyssnare ansluten" else "● Lyssnare frånkopplad"
+        indicator.setTextColor(if(connected) 0xff99e680.toInt() else 0xffff9696.toInt())
+        if(enabled && !connected) Health.reconnect(this)
         Store(this).use { store ->
             store.readableDatabase.rawQuery("SELECT count(*),sum(sent=0) FROM queue WHERE sent!=2",null).use {
                 it.moveToFirst()
-                info.text = "Notisåtkomst "+(if(enabled) "beviljad" else "saknas")+
+                info.text = "Senast sparad: "+config.getString("last","–")+"\nNotisåtkomst "+(if(enabled) "beviljad" else "saknas")+
                     "\nLokalt: "+it.getInt(0)+"   I kö: "+it.getInt(1)+"\n"+config.getString("status","")
             }
         }
     }
-    override fun onResume() { super.onResume(); refresh() }
+    private val tick=object:Runnable {
+        override fun run() { refresh(); info.postDelayed(this,2500) }
+    }
+    override fun onResume() { super.onResume(); tick.run() }
+    override fun onPause() { info.removeCallbacks(tick); super.onPause() }
     override fun onCreate(state: Bundle?) {
         super.onCreate(state)
         val box = LinearLayout(this).apply { orientation=LinearLayout.VERTICAL; setPadding(36,72,36,72) }
@@ -218,14 +300,26 @@ class Main: Activity() {
         fun button(s:String, action:()->Unit) {
             box.addView(Button(this).apply { text=s; setOnClickListener { action() } })
         }
-        label("PushCollector CSV  /  0.3").textSize=26f
+        label("PushCollector Mobil  /  "+BuildConfig.VERSION_NAME).textSize=26f
+        indicator=label("")
         info=label("")
         button("Arkiv · senaste pushar") { archive(false) }
         button("Exportera CSV") { chooseExport() }
         button("Antal per app") { archive(true) }
         button("Skicka testnotis") { testNotification() }
         button("Ge notisåtkomst") { startActivity(Intent("android.settings.ACTION_NOTIFICATION_LISTENER_SETTINGS")) }
-        button("Uppdatera status") { refresh() }
+        button("Anslutningslogg") {
+            AlertDialog.Builder(this).setTitle("Senaste 30 händelser")
+                .setMessage(config.getString("history","Inga händelser")).setPositiveButton("OK",null).show()
+        }
+        button("Hämta senaste version") {
+            startActivity(Intent(Intent.ACTION_VIEW,android.net.Uri.parse("https://github.com/wglitch/pushcollector/releases/latest/download/PushCollector.apk")))
+        }
+        button("Markera appar från CSV") {
+            startActivityForResult(Intent(Intent.ACTION_OPEN_DOCUMENT).apply {
+                type="*/*"; addCategory(Intent.CATEGORY_OPENABLE)
+            },74)
+        }
         label("Lämna tomt för lokal insamling. Vid anslutning skickas även tidigare köade pushar.")
         val url=EditText(this).apply { hint="https://server"; setText(config.getString("url","")); box.addView(this) }
         val key=EditText(this).apply { hint="Skrivnyckel"; inputType=129; setText(config.getString("token","")); box.addView(this) }
@@ -248,6 +342,7 @@ class Main: Activity() {
                 val pkg=app.activityInfo.packageName
                 if(pkg!=packageName) box.addView(CheckBox(this).apply {
                     text=app.loadLabel(packageManager).toString()+"\n"+pkg
+                    boxes[pkg]=this
                     isChecked=config.getBoolean("app.$pkg",false)
                     setOnCheckedChangeListener { _,v -> config.edit().putBoolean("app.$pkg",v).apply() }
                 })
@@ -289,7 +384,18 @@ class Archive: Activity() {
             .forEach { names[it.activityInfo.packageName]=it.loadLabel(packageManager).toString() }
         names[packageName]="Lokalt test"
     }
-    override fun onResume() { super.onResume(); reload() }
+    private var seen=-1L
+    private val watch=object:Runnable {
+        override fun run() {
+            if(seen!=Health.revision && page==0 && !list.canScrollVertically(-1)) {
+                seen=Health.revision
+                reload()
+            }
+            list.postDelayed(this,1500)
+        }
+    }
+    override fun onResume() { super.onResume(); seen=Health.revision; reload(); list.postDelayed(watch,1500) }
+    override fun onPause() { list.removeCallbacks(watch); super.onPause() }
 
     private fun reload() {
         val rows=mutableListOf<String>()

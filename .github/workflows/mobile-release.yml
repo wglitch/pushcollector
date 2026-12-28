@@ -1,0 +1,16 @@
+name: Publish signed Android 0.6
+on:
+  push:
+    branches: [publish/mobile-06]
+permissions:
+  contents: write
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+      - run: |
+          echo '6efa1018fcf4ddf1af0536810baa214c2d07fbff4d274e0c9cb6cffcfba07859  dist/PushCollector.apk' | sha256sum -c -
+          gh release create v0.6 dist/PushCollector.apk --target 6724aad8c66840de1b0ca852456d0a01061bc4c4 --title 'PushCollector Mobil 0.6' --notes 'Uppdatera Mobil utan avinstallation. Valbar rensning av arkiverade notiser och utökad CSV med tidsstämplar och återläsningsstatus.'
+        env:
+          GH_TOKEN: ${{ github.token }}

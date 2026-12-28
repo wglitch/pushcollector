@@ -11,3 +11,9 @@ __pycache__/
 site/
 *.csv
 !shared/*.csv
+
+*.apk
+*.idsig
+*.p12
+password.txt
+certificate.log

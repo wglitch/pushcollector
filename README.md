@@ -1,11 +1,22 @@
-# PushCollector 0.3
+# PushCollector Mobil 0.4
 
-## Utan server
+[Hämta senaste signerade APK](https://github.com/wglitch/pushcollector/releases/latest/download/PushCollector.apk). På telefonen finns samma länk under **Hämta senaste version**. När en ny version publiceras öppnar du filen och väljer Uppdatera. Behåll appen installerad.
 
-1. Hämta **PushCollector-CSV** från [Android-bygget](https://github.com/wglitch/pushcollector/actions/runs/52178343273). Installera APK:n ur zip-filen. PushCollector CSV installeras separat från Arkiv 0.2. Tillåt notisåtkomst och välj nyhetsappar på nytt. Prova testnotisen. Avaktivera gamla lyssnaren när den nya fungerar. Avinstallera inte gamla appen om du har kvar data.
-2. Välj Exportera CSV och tidsintervall. Idag följer mobilens tidszon. Urvalet avser lokal insamlingstid. Hel och löpande export flyttar startpunkten för nästa löpande export efter sparning. Gränsposter kan återkomma och rensas per ID. Testnotiser ingår aldrig. Exportera regelbundet. Vid serversynk kan skickade poster gallras efter sju dagar.
-3. Öppna [webbarkivet](https://wglitch.github.io/pushcollector/) när Pages är aktivt. Importera en eller flera filer. De sparas i IndexedDB i aktuell webbläsarprofil. Behåll egna säkerhetskopior. Senast importerad post med samma ID vinner lokalt. Kombinerat prioriterar lokala poster framför gemensamma. Olika telefoner kan skapa olika ID för samma nyhet.
-4. För delning, granska rättigheter och innehåll först. **CSV i shared/ blir offentlig och ligger kvar i Git-historiken.** Använd Add file → Upload files i shared/ på main. Varje push bygger om sidan. Vid överlappande gemensamma filer vinner sista raden i alfabetisk filordning. Använd datum i filnamn. Importera CSV på själva webbsidan skickar inget till GitHub. Notera att GitHub Pages-projekt på samma värd delar webbläsarlagring. Använd en separat betrodd domän för känsligt material.
+### Engångsbyte från CSV 0.3
+
+Exportera hela arkivet från CSV. Installera Mobil bredvid CSV och tryck på Markera appar från CSV. Välj exporten och granska listan. Endast appar med sparade pushar identifieras. Markera övriga manuellt. Text och historik flyttas inte, behåll filen för webbarkivet. Ge Mobil notisåtkomst och skicka testnotiser. När insamlingen fungerar, stäng av CSV:s notisåtkomst. Undvik att samla dubbelt.
+
+Grön status visar att Android anslutit lyssnaren. Den garanterar inte att varje notis når fram. Appen begär återanslutning efter frånkoppling, på startsidan och vid periodiska synkjobb. Arkivet uppdateras när du är högst upp. Händelseloggen lagrar 30 tjänstehändelser. Android kan stoppa hela processen utan att meddela appen.
+
+### Publicera nästa Android-version
+
+Behåll applicationId se.pushcollector.mobile. Höj versionCode och versionName. Hämta unsigned-android från ett verifierat Actions-bygge av rätt commit och jämför APK-filens SHA-256 med byggloggen. Kör sign-release.sh med Android SDK apksigner på PATH och PC_KEYS satt till den skyddade katalogen. Skriptet verifierar signaturen och certifikatets fingeravtryck. Publicera PushCollector.apk med exakt detta namn på en ny senaste GitHub Release. Behåll säkerhetskopior av nyckel och lösenord separat. Lägg dem aldrig i repot.
+
+## CSV och webbarkiv
+
+1. Välj Exportera CSV och tidsintervall. Idag följer mobilens tidszon. Urvalet avser lokal insamlingstid. Hel och löpande export flyttar startpunkten för nästa löpande export efter sparning. Gränsposter kan återkomma och rensas per ID. Testnotiser ingår aldrig. Exportera regelbundet. Vid serversynk kan skickade poster gallras efter sju dagar.
+2. Öppna [webbarkivet](https://wglitch.github.io/pushcollector/) när Pages är aktivt. Importera en eller flera filer. De sparas i IndexedDB i aktuell webbläsarprofil. Behåll egna säkerhetskopior. Senast importerad post med samma ID vinner lokalt. Kombinerat prioriterar lokala poster framför gemensamma. Olika telefoner kan skapa olika ID för samma nyhet.
+3. För delning, granska rättigheter och innehåll först. **CSV i shared/ blir offentlig och ligger kvar i Git-historiken.** Använd Add file → Upload files i shared/ på main. Varje push bygger om sidan. Vid överlappande gemensamma filer vinner sista raden i alfabetisk filordning. Använd datum i filnamn. Importera CSV på själva webbsidan skickar inget till GitHub. Notera att GitHub Pages-projekt på samma värd delar webbläsarlagring. Använd en separat betrodd domän för känsligt material.
 
 Aktivera Settings → Pages → Source → GitHub Actions och starta vid behov Actions → Webbarkiv → Run workflow. Bygget validerar CSV och genererar site/archive.json och site/manifest.json. Lokalt eller på intern server kör du Node 22+ med `node build.mjs` och testar med `python3 -m http.server 8000 --bind 127.0.0.1 -d site`. Endast site/ behöver publiceras. Inga npm-paket. Demo ligger separat i demo.html. Händelsegruppering finns endast i demon.
 

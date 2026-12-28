@@ -1,0 +1,16 @@
+name: Publish signed Android 0.4
+on:
+  push:
+    branches: [publish/mobile-04]
+permissions:
+  contents: write
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+      - run: |
+          echo 'af9d77880d11721b67b47b880670abb205a0f636e063f19d28ad20d3a67a7a67  dist/PushCollector.apk' | sha256sum -c -
+          gh release create v0.4 dist/PushCollector.apk --target a688c3a249886bda1dd9a81c0d2755c7c206d0b7 --title 'PushCollector Mobil 0.4' --notes 'Första stabilt signerade versionen. Installeras bredvid CSV 0.3. Exportera först från CSV och använd Markera appar från CSV i Mobil. Ny anslutningsstatus, återanslutningsförsök, logg och unika testnotiser.'
+        env:
+          GH_TOKEN: ${{ github.token }}

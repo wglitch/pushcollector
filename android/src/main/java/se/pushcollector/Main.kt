@@ -17,11 +17,18 @@ private val disk = Executors.newSingleThreadExecutor()
 private val network = Executors.newSingleThreadExecutor()
 private val Context.config get() = getSharedPreferences("collector", 0)
 
-private class Store(c: Context): SQLiteOpenHelper(c, "collector.db", null, 1) {
+private class Store(c: Context): SQLiteOpenHelper(c, "collector.db", null, 2) {
     override fun onCreate(db: SQLiteDatabase) {
         db.execSQL("CREATE TABLE queue(payload TEXT, sent INTEGER DEFAULT 0, created INTEGER, source TEXT)")
+        onUpgrade(db,1,2)
     }
-    override fun onUpgrade(db: SQLiteDatabase, old: Int, new: Int) {}
+    override fun onUpgrade(db: SQLiteDatabase, old: Int, new: Int) {
+        if(old<2) {
+            db.execSQL("ALTER TABLE queue ADD COLUMN posted INTEGER")
+            db.execSQL("ALTER TABLE queue ADD COLUMN recovered INTEGER DEFAULT 0")
+            db.execSQL("CREATE INDEX queue_match ON queue(source,posted)")
+        }
+    }
 }
 private fun Context.sync(done: () -> Unit = {}) {
     val c = applicationContext
@@ -62,7 +69,11 @@ private fun Context.sync(done: () -> Unit = {}) {
 }
 class Retry: JobService() {
     override fun onStartJob(p: JobParameters): Boolean {
-        Health.reconnect(this)
+        config.edit().putString("check",Health.time()).apply()
+        if(Health.online) Listener.current?.scan() else {
+            Health.record(this,"Kontroll · saknar anslutning")
+            Health.reconnect(this)
+        }
         sync { jobFinished(p,false) }
         return true
     }
@@ -73,7 +84,7 @@ private object Health {
     @Volatile var revision=0L
     private var requested=-60000L
     fun time()=java.time.LocalDateTime.now().format(java.time.format.DateTimeFormatter.ofPattern("dd/MM HH:mm:ss"))
-    fun record(c:Context,event:String) {
+    @Synchronized fun record(c:Context,event:String) {
         val lines=(time()+"  "+event+"\n"+c.config.getString("history","")).lines().take(30)
         c.config.edit().putString("history",lines.joinToString("\n")).apply()
     }
@@ -93,37 +104,105 @@ class Listener: NotificationListenerService() {
         super.onListenerConnected()
         Health.online=true
         Health.record(this,"Ansluten")
+        current=this
+        scan()
     }
     override fun onListenerDisconnected() {
         super.onListenerDisconnected()
+        current=null
         Health.online=false
         Health.record(this,"Frånkopplad")
         Health.reconnect(this)
     }
     override fun onDestroy() {
         if(Health.online) Health.record(this,"Tjänsten stoppades")
+        current=null
         Health.online=false
         super.onDestroy()
     }
-    override fun onNotificationPosted(n: StatusBarNotification) {
-        val pkg = n.packageName
-        val test = pkg == packageName && n.notification.channelId == "local_test"
-        if (!test && !config.getBoolean("app.$pkg",false)) return
-        val a = n.notification
-        if ((a.flags and Notification.FLAG_GROUP_SUMMARY) != 0) return
-        val title = a.extras.getCharSequence(Notification.EXTRA_TITLE)?.toString().orEmpty()
-        val body = (a.extras.getCharSequence(Notification.EXTRA_BIG_TEXT)
-            ?: a.extras.getCharSequence(Notification.EXTRA_TEXT))?.toString().orEmpty()
-        if (title.isBlank() && body.isBlank()) return
-        val data = JSONObject().put("id",UUID.randomUUID().toString()).put("package",pkg)
-            .put("title",title.take(1000)).put("body",body.take(8000)).put("received",n.postTime)
+    companion object {
+        var current:Listener?=null
+            private set
+    }
+    fun scan() {
+        val ctx=applicationContext
+        val active=runCatching { activeNotifications }.getOrNull()
+        if(active==null) {
+            config.edit().putString("scan","Kunde inte läsa notisfältet").apply()
+            Health.record(ctx,"Läsfel i notisfältet")
+            return
+        }
+        val candidates=active.sortedBy { it.postTime }.mapNotNull { n ->
+            runCatching { extract(n,true) }.getOrNull()
+        }
+        config.edit().putString("scan","Läser notisfältet…").apply()
         disk.execute {
-            Store(applicationContext).use {
-                it.writableDatabase.execSQL("INSERT INTO queue(payload,created,source,sent) VALUES(?,?,?,?)",arrayOf(data.toString(),System.currentTimeMillis(),pkg,if(test) 2 else 0))
+            var added=0
+            var errors=0
+            runCatching {
+                Store(ctx).use { store ->
+                    val db=store.writableDatabase
+                    db.beginTransaction()
+                    try {
+                        for(item in candidates) {
+                            try {
+                                if(save(db,item,true)) added++
+                            } catch(e:Exception) { errors++ }
+                        }
+                        db.setTransactionSuccessful()
+                    } finally { db.endTransaction() }
+                }
+            }.onFailure { added=0; errors++ }
+            val result="Återlästa: $added av ${candidates.size} · fel: $errors"
+            config.edit().putString("scan",result).apply()
+            Health.record(ctx,result)
+            if(added>0) {
+                config.edit().putString("last",Health.time()+" · återläst").apply()
+                Health.revision++
+                ctx.sync()
             }
-            config.edit().putString("last",Health.time()+(if(test) " · test" else "")).apply()
-            Health.revision++
-            if (!test) sync()
+        }
+    }
+
+    private fun extract(n:StatusBarNotification,recovery:Boolean):JSONObject? {
+        val pkg=n.packageName
+        val test=pkg==packageName && n.notification.channelId=="local_test"
+        if(test && recovery) return null
+        if(!test && !config.getBoolean("app.$pkg",false)) return null
+        val a=n.notification
+        if((a.flags and Notification.FLAG_GROUP_SUMMARY)!=0) return null
+        val title=a.extras.getCharSequence(Notification.EXTRA_TITLE)?.toString().orEmpty()
+        val body=(a.extras.getCharSequence(Notification.EXTRA_BIG_TEXT)
+            ?: a.extras.getCharSequence(Notification.EXTRA_TEXT))?.toString().orEmpty()
+        if(title.isBlank() && body.isBlank()) return null
+        return JSONObject().put("id",UUID.randomUUID().toString()).put("package",pkg)
+            .put("title",title.take(1000)).put("body",body.take(8000)).put("received",n.postTime)
+    }
+    private fun save(db:SQLiteDatabase,data:JSONObject,recovery:Boolean):Boolean {
+        val pkg=data.getString("package")
+        val stamp=data.getLong("received")
+        db.rawQuery("SELECT payload FROM queue WHERE source=? AND (posted=? OR posted IS NULL)",
+            arrayOf(pkg,stamp.toString())).use { rows ->
+            while(rows.moveToNext()) {
+                val old=JSONObject(rows.getString(0))
+                if(old.getLong("received")==stamp && old.getString("title")==data.getString("title") &&
+                    old.getString("body")==data.getString("body")) return false
+            }
+        }
+        db.execSQL("INSERT INTO queue(payload,created,source,sent,posted,recovered) VALUES(?,?,?,?,?,?)",
+            arrayOf(data.toString(),System.currentTimeMillis(),pkg,if(pkg==packageName) 2 else 0,stamp,if(recovery) 1 else 0))
+        return true
+    }
+    override fun onNotificationPosted(n:StatusBarNotification) {
+        val item=extract(n,false) ?: return
+        val test=n.packageName==packageName
+        disk.execute {
+            val inserted=Store(applicationContext).use { save(it.writableDatabase,item,false) }
+            if(inserted) {
+                config.edit().putString("last",Health.time()+(if(test) " · test" else "")).apply()
+                Health.revision++
+                if(!test) sync()
+            }
         }
     }
 }
@@ -282,7 +361,7 @@ class Main: Activity() {
         Store(this).use { store ->
             store.readableDatabase.rawQuery("SELECT count(*),sum(sent=0) FROM queue WHERE sent!=2",null).use {
                 it.moveToFirst()
-                info.text = "Senast sparad: "+config.getString("last","–")+"\nNotisåtkomst "+(if(enabled) "beviljad" else "saknas")+
+                info.text = config.getString("scan","")+"\nSenaste bakgrundskontroll: "+config.getString("check","–")+"\nSenast sparad: "+config.getString("last","–")+"\nNotisåtkomst "+(if(enabled) "beviljad" else "saknas")+
                     "\nLokalt: "+it.getInt(0)+"   I kö: "+it.getInt(1)+"\n"+config.getString("status","")
             }
         }
@@ -303,6 +382,14 @@ class Main: Activity() {
         label("PushCollector Mobil  /  "+BuildConfig.VERSION_NAME).textSize=26f
         indicator=label("")
         info=label("")
+        button("Läs in kvarvarande notiser") {
+            val listener=Listener.current
+            if(listener!=null) listener.scan()
+            else {
+                Health.reconnect(this)
+                Toast.makeText(this,"Väntar på anslutning",Toast.LENGTH_LONG).show()
+            }
+        }
         button("Arkiv · senaste pushar") { archive(false) }
         button("Exportera CSV") { chooseExport() }
         button("Antal per app") { archive(true) }
@@ -417,14 +504,14 @@ class Archive: Activity() {
             } else {
                 val filter=if(source==null) "" else "WHERE source=?"
                 val args=source?.let { arrayOf(it) }
-                db.rawQuery("SELECT payload,sent FROM queue $filter ORDER BY created DESC,rowid DESC LIMIT 51 OFFSET "+page*50,args).use {
+                db.rawQuery("SELECT payload,sent,recovered FROM queue $filter ORDER BY created DESC,rowid DESC LIMIT 51 OFFSET "+page*50,args).use {
                     if(page>0) rows.add("← Nyare")
                     var i=0
                     while(it.moveToNext()) {
                         if(i++==50) { rows.add("Äldre →"); break }
                         val d=JSONObject(it.getString(0))
                         val pkg=d.getString("package")
-                        val status=when(it.getInt(1)){ 0->"I kö"; 1->"Skickad"; else->"Endast lokalt" }
+                        val status=if(it.getInt(2)==1) "Återläst" else when(it.getInt(1)){ 0->"I kö"; 1->"Skickad"; else->"Endast lokalt" }
                         rows.add((names[pkg] ?: pkg)+" · "+status+"\n"+
                             date.format(java.util.Date(d.getLong("received")))+"\n\n"+
                             (d.getString("title")+"\n"+d.getString("body")).trim())

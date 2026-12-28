@@ -44,12 +44,238 @@ function showMore(){
   offset+=50
   $('more').hidden=offset>=filtered.length
 }
+import samples from './demo-data.mjs'
+const demo=samples.map(([app,r,event,body],i)=>({app,pkg:'demo.'+app,event,body,title:'',id:'demo'+i,t:Date.now()-i*25000,r}))
+const regions=['Sverige · riks','Sverige · lokalt','Övriga Norden','Internationellt','Övrigt','Alla regioner','Norge','Danmark','Finland','Storbritannien','USA','Asien','Afrika','Sydamerika','Oceanien']
+const countries=[
+  ['SVT Nyheter','Dagens Nyheter','Svenska Dagbladet','Aftonbladet','Expressen','Dagens Industri','Sveriges Radio','Omni','TV4 Nyheterna','Vår redaktion'],
+  ['NA','Göteborgs-Posten','Nya Wermlands-Tidningen','ÖP','Barometern','VLT','Sydsvenskan','Jönköpings-Posten','Borås Tidning'],
+  [],['Al Jazeera','Reuters','AFP','Le Monde','Der Spiegel','El País'],[],[],
+  ['Dagbladet','NRK','VG','Aftenposten'],['DR Nyheder','Berlingske','TV 2'],['Yle','HBL'],
+  ['BBC','BBC News','Sky News','The Guardian'],['Washington Post','Bloomberg','CNN','The New York Times','Associated Press','NBC News'],
+  ['NHK','CNA'],['News24','Daily Nation'],['O Globo','Clarín'],['ABC Australia','RNZ']
+]
+const localSVT=new Set('Småland Örebro Sörmland Jönköping Västerbotten Västernorrland Öst Dalarna Norrbotten Stockholm Blekinge Väst Uppsala Gävleborg Halland Helsingborg Jämtland Skåne Södertälje Värmland Västmanland'.split(' '))
+function area(x){
+  if(x.pkg==='se.svt.svti.android.nyhetsapp'&&localSVT.has(x.title.trim()))return 1
+  if(x.pkg==='se.sr.android')return /^P4\b/i.test(x.title)?1:0
+  const i=countries.findIndex(a=>a.includes(x.app))
+  return i>=0?i:x.r!==undefined?(x.r===0?0:x.r===1?2:3):4
+}
+function match(x,r){
+  const i=area(x)
+  return r===5||r===i||(r===2&&i>=6&&i<=8)||(r===3&&i>=9)
+}
+for(const [i,name] of regions.entries())$('region').add(new Option(name,i))
+$('region').value='5'
+const defaults=()=>[0,1,2,3].map(r=>({name:regions[r],r,terms:'',apps:[]}))
+let columns=defaults(),view=0,groups=[],timer=null,visible=[]
+try{columns=JSON.parse(localStorage.pcLanes||'null')||defaults()}catch{}
+function persist(){
+  try{localStorage.pcLanes=JSON.stringify(columns)}catch{}
+  $('modal').close();draw()
+}
+function modal(title){
+  const box=$('content')
+  box.replaceChildren()
+  node(box,'h2',title)
+  $('modal').showModal()
+  return box
+}
+function edit(i){
+  pause()
+  const c=columns[i]||{r:5,name:'',terms:'',apps:[]}
+  const box=modal(columns[i]?'Ändra kolumn':'Ny kolumn')
+  const field=(title,type)=>node(node(box,'label',title),type,'')
+  const name=field('Namn','input');name.value=c.name
+  const region=field('Region','select')
+  regions.forEach((s,j)=>region.add(new Option(s,j)))
+  region.value=c.r
+  region.onchange=()=>{if(!name.value||regions.includes(name.value))name.value=regions[+region.value]}
+  const terms=field('Sökord, separera alternativ med komma','input');terms.value=c.terms
+  const only=field(' Endast första pushen i varje grupp','input');only.type='checkbox';only.checked=!!c.only
+  node(box,'small','Medier · lämna tomt för alla i regionen')
+  const options=node(box,'div','');options.className='options'
+  const apps=new Set(c.apps)
+  const choices=new Map(all.map(x=>[x.pkg,x.app]))
+  for(const pkg of apps)if(!choices.has(pkg))choices.set(pkg,pkg)
+  for(const [pkg,label] of [...choices].sort((a,b)=>a[1].localeCompare(b[1],'sv'))){
+    const cb=node(node(options,'label',label),'input','')
+    cb.type='checkbox';cb.checked=apps.has(pkg)
+    cb.onchange=()=>cb.checked?apps.add(pkg):apps.delete(pkg)
+  }
+  node(box,'button','Spara').onclick=()=>{
+    columns[i]={name:name.value.trim()||regions[+region.value],r:+region.value,terms:terms.value.toLowerCase(),apps:[...apps],only:only.checked}
+    persist()
+    $('board').children[i]?.scrollIntoView({block:'nearest',inline:'nearest'})
+  }
+  if(columns[i]&&columns.length>1)node(box,'button','Ta bort').onclick=()=>{columns.splice(i,1);persist()}
+  node(box,'button','Grundkolumner').onclick=()=>{columns=defaults();persist()}
+}
+$('add').onclick=()=>edit(columns.length)
+$('guide').onclick=()=>node(modal('Ungefärliga textgrupper'),'p','Grönt visar första pushen i en grupp med flera poster. Enstaka pushar har neutral bakgrund. Ockra visar en möjlig ny uppgift med ändrad formulering. Grått visar liknande rapportering och mörkgrått en upprepning från samma app.\n\nMatchningen använder gemensamma ord inom 45 minuter. Den kan missa översättningar eller blanda ihop händelser. Demo har förvalda grupper. Tryck på ett kort för att kontrollera texterna. Tiderna gäller telefonen.')
+const stop=new Set('efter under mellan eller just detta från säger inte enligt till med över finns that with news breaking just nu nyheter uppger ska har för som den det mot att the och'.split(' '))
+function cluster(){
+  groups=[]
+  const recent=[]
+  for(const x of [...all].reverse()){
+    const raw=(x.title+' '+x.body).toLowerCase()
+    const words=new Set((raw.match(/[\p{L}\d]{3,}/gu)||[]).filter(w=>!stop.has(w)))
+    while(recent.length&&x.t-recent[0].t>2700000)recent.shift()
+    let best=0,peer
+    for(const y of recent){
+      if(x.event!==undefined){if(y.event===x.event)peer=y;continue}
+      const common=[...words].filter(w=>y.words.has(w)).length
+      const score=2*common/(words.size+y.words.size||1)
+      if(y.raw===raw||(common>=3&&score>=.48&&score>best)){peer=y;best=y.raw===raw?1:score}
+    }
+    const group=peer?.group||[]
+    if(!peer)groups.push(group)
+    const repeated=group.some(y=>y.pkg===x.pkg&&y.raw===raw)
+    const kind=!peer?'new':repeated?'repeat':best<.68&&[...words].filter(w=>!peer.words.has(w)).length>=3?'detail':''
+    Object.assign(x,{words,raw,group,kind})
+    group.push(x);recent.push(x)
+  }
+}
+function inspect(rows){
+  pause()
+  const box=modal('Mottagningsordning')
+  node(box,'p','Förslag utifrån textlikhet · Stockholmstid')
+  for(const x of rows){
+    const a=node(box,'article','')
+    node(a,'b',x.app+' · '+date(x))
+    node(a,'p',[x.title,x.body].filter(Boolean).join('\n'))
+    node(a,'small','+'+Math.round((x.t-rows[0].t)/1000)+' s '+warnings(x))
+  }
+}
+function warnings(x){return [x.recovered?'Återläst':'',late(x)?'Väntan ≥ 60 s':'',burst(x)?'Många samtidigt':''].filter(Boolean).join(' · ')}
+function interactive(a,fn){
+  a.tabIndex=0;a.setAttribute('role','button');a.onclick=fn
+  a.onkeydown=e=>{if(e.key==='Enter')fn()}
+}
+function card(parent,x){
+  const a=node(parent,'article','');a.className=x.kind;a.dataset.time=x.t
+  const line=node(a,'div','');line.className='line'
+  const icon=node(line,'i',x.app.split(/[- ]/).map(w=>w[0]).join('').slice(0,3).toUpperCase())
+  if(icon.textContent.length===1)icon.textContent=x.app.slice(0,2).toUpperCase()
+  icon.style.background='hsl('+([...x.app].reduce((n,c)=>n+c.charCodeAt(0),0)%360)+' 45% 36%)'
+  node(line,'b',x.pkg==='se.sr.android'?'SR · '+x.title:x.app)
+  node(line,'time',date(x).slice(11)).title=date(x)
+  if(x.title&&x.title.toLowerCase()!==x.app.toLowerCase()&&x.pkg!=='se.sr.android'&&!/^(nyheter|just nu|breaking news)$/i.test(x.title))node(a,'h3',x.title)
+  node(a,'p',x.body||x.title)
+  const group=x.group.filter(y=>y.t<=+$('seek').value)
+  const n=new Set(group.map(y=>y.pkg)).size
+  if(group.length===1)a.className=''
+  node(a,'small',[group.length>1&&{new:'Först i gruppen',detail:'Möjlig ny uppgift',repeat:'Upprepning'}[x.kind],n>1?n+' medier':'',warnings(x)].filter(Boolean).join(' · '))
+  interactive(a,()=>inspect(group))
+}
+function syncScroll(e){
+  const s=e.target
+  if(!s.classList.contains('stack')||!$('sync').checked||s.scrollTop===s.auto)return
+  const top=s.getBoundingClientRect().top
+  const first=[...s.querySelectorAll('article')].find(a=>a.getBoundingClientRect().bottom>top)
+  if(!first)return
+  for(const other of document.querySelectorAll('.stack')){
+    if(other===s)continue
+    const a=[...other.querySelectorAll('article')].find(a=>+a.dataset.time<=+first.dataset.time)
+    other.scrollTop=!s.scrollTop?0:a?a.offsetTop:other.scrollHeight
+    other.auto=other.scrollTop
+  }
+}
+$('board').addEventListener('scroll',syncScroll,true)
+function draw(){
+  const board=$('board'),seek=$('seek')
+  const cursor=+seek.value
+  $('moment').textContent=filtered.length?clock.format(cursor):'Ingen träff'
+  if(view!==0)return
+  const next=filtered.filter(x=>x.t<=cursor)
+  if(timer&&next.length===visible.length)return
+  visible=next
+  const scroll=board.scrollLeft
+  board.replaceChildren()
+  const specs=[...columns]
+  if(visible.some(x=>area(x)===4)&&!columns.some(c=>[4,5].includes(c.r)))specs.push({r:4,name:'Övrigt',terms:'',apps:[]})
+  specs.forEach((c,i)=>{
+    const lane=node(board,'section','');lane.className='lane'
+    lane.style.setProperty('--tone',['#83adfa','#68dcbb','#c79eff','#f6af75','#99bed9'][i%5])
+    const terms=c.terms.split(',').map(s=>s.trim()).filter(Boolean)
+    const rows=visible.filter(x=>match(x,c.r)&&(!c.only||x.kind==='new')&&(!c.apps.length||c.apps.includes(x.pkg))&&(!terms.length||terms.some(t=>x.raw.includes(t))))
+    const h=node(lane,'h2',c.name);h.className='line'
+    node(h,'small',rows.length)
+    if(columns[i]){
+      const btn=node(h,'button','•••');btn.title='Ändra '+c.name;btn.onclick=()=>edit(i)
+    }
+    const stack=node(lane,'div','');stack.className='stack';stack.style.position='relative'
+    let day=''
+    for(const x of rows){
+      const d=date(x).slice(0,10)
+      if(day!==d)node(stack,'small',day=d)
+      card(stack,x)
+    }
+    if(!rows.length)node(stack,'small','Inga pushar i urvalet')
+  })
+  board.scrollLeft=scroll
+}
+function pause(){clearInterval(timer);timer=null;$('play').textContent='▷ Spela upp'}
+const seek=$('seek')
+for(const o of $('speed').options){o.value=o.text;o.text+='×'}
+$('play').onclick=()=>{
+  if(timer)return pause()
+  if(!filtered.length||seek.min===seek.max)return
+  if(+seek.value>=+seek.max)seek.value=seek.min
+  draw()
+  $('play').textContent='Ⅱ Pausa'
+  timer=setInterval(()=>{
+    seek.value=+seek.value+250*Number($('speed').value)
+    draw()
+    if(+seek.value>=+seek.max)pause()
+  },250)
+}
+seek.oninput=()=>{pause();draw()}
+$('finish').onclick=()=>{pause();seek.value=seek.max;draw()}
+function showView(){
+  pause()
+  Array.from($('tabs').children).forEach((b,i)=>b.classList.toggle('on',i===view))
+  $('filters').hidden=view===4
+  $('sources').hidden=view!==4
+  $('stream').hidden=view!==0
+  $('events').hidden=view!==1
+  $('layout').hidden=view<2||view>3
+  $('layout').firstElementChild.hidden=view!==3
+  document.querySelector('aside').hidden=view!==2
+  seek.min=filtered.at(-1)?.t||0
+  seek.max=filtered[0]?.t||0
+  seek.value=seek.max
+  $('play').disabled=filtered.length<2||seek.min===seek.max
+  draw()
+  if(view===1){
+    const box=$('events');box.replaceChildren()
+    node(box,'p','Föreslagna grupper med minst två pushar i urvalet. Tryck för att jämföra texterna och mottagningstiderna.')
+    const selected=new Set(filtered)
+    for(const group of [...new Set(filtered.map(x=>x.group))]){
+      const rows=group.filter(x=>selected.has(x))
+      if(rows.length<2)continue
+      const a=node(box,'article','')
+      node(a,'small',rows.length+' pushar · '+new Set(rows.map(x=>x.pkg)).size+' medier')
+      node(a,'h3',rows[0].body||rows[0].title)
+      node(a,'small','Först i urvalet · '+rows[0].app+' · '+date(rows[0]))
+      interactive(a,()=>inspect(rows))
+    }
+    if(!box.querySelector('article'))node(box,'p','Inga matchande grupper.')
+  }
+}
+Array.from($('tabs').children).forEach((b,i)=>b.onclick=()=>{view=i;showView()})
+for(const id of ['start','end','region'])$(id).oninput=render
+
 function render(){
   const q=$('query').value.toLowerCase().trim(),from=$('from').value,to=$('to').value
   const quality=[()=>true,x=>x.recovered,late,burst][$('quality').selectedIndex]
-  filtered=all.filter(x=>quality(x)&&(!medium.value||x.pkg===medium.value)&&
+  filtered=all.filter(x=>quality(x)&&match(x,+$('region').value)&&
+    (!$('start').value||date(x).slice(11,16)>=$('start').value)&&
+    (!$('end').value||date(x).slice(11,16)<=$('end').value)&&(!medium.value||x.pkg===medium.value)&&
     (!from||date(x).slice(0,10)>=from)&&(!to||date(x).slice(0,10)<=to)&&
     (!q||[x.title,x.body,x.app,x.pkg].some(t=>t.toLowerCase().includes(q))))
+  showView()
   const stats=new Map(),hours=Array(24).fill(0)
   let breaking=0
   for(const x of filtered){
@@ -85,7 +311,8 @@ function render(){
 }
 function update(){
   const merged=merge(shared,local)
-  all=[merged,shared,local][source.selectedIndex]
+  all=[merged,shared,local,demo][source.selectedIndex]
+  cluster()
   const minutes=new Map()
   bursts.clear()
   for(const x of all){
@@ -106,6 +333,7 @@ function day(t){
 $('today').onclick=()=>day(Date.now())
 $('latest').onclick=()=>{if(all.length)day(all[0].t)}
 function reset(){
+  $('region').value='5';$('start').value=$('end').value=''
   $('quality').selectedIndex=0
   for(const id of ['query','from','to','medium'])$(id).value=''
   render()
@@ -121,13 +349,13 @@ async function ingest(files){
     await transaction('readwrite',s=>{for(const x of rows)s.put(x)})
     const prev=local.length
     local=merge(local,rows)
-    source.selectedIndex=0
+    view=0;source.selectedIndex=0
     update();reset()
     $('notice').textContent=rows.length+' poster inlästa · '+(local.length-prev)+' nya lokala ID'
   }catch(e){$('notice').textContent='Importen avbröts. '+e.message}
 }
 $('more').onclick=showMore
-source.onchange=update
+source.onchange=()=>{update();reset()}
 for(const id of ['query','from','to','medium'])$(id).oninput=render
 $('reset').onclick=reset
 $('import').onclick=()=>$('files').click()

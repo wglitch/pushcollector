@@ -1,5 +1,5 @@
 <!doctype html><html lang="sv"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<title>PushCollector · Arkiv</title>
+<title>PushCollector · Nyhetsflöde</title>
 <style>
 *{box-sizing:border-box}body{margin:auto;max-width:1390px;background:#0d1118;color:#eff3fa;font:15px/1.5 system-ui;color-scheme:dark;padding:0 3vw 60px}
 header,nav,.line{display:flex;align-items:center;gap:12px;flex-wrap:wrap}
@@ -16,19 +16,26 @@ time,.line span{margin-left:auto;font-variant-numeric:tabular-nums}#apps button{
 #hours{height:92px;display:flex;gap:3px;align-items:end}#hours button{background:#78abc8;flex:1;padding:0;border:none;border-radius:3px 3px 0 0}#hours button:hover{background:#aff487}
 #zone{border:1px dashed #465466;padding:13px;border-radius:10px;color:#aab8cb}#zone.active{border-color:#aff487}details{margin-top:18px}
 @media(max-width:780px){#layout{display:flex;flex-direction:column}aside{width:100%}#apps{max-height:210px;overflow:auto}}
-</style>
-<header><strong><svg width="32" height="32"><rect width="32" height="32" rx="9" fill="#aff487"/><path stroke="#10200c" fill="none" stroke-width="2.5" d="M5 17h5l4-10 4 18 4-11 2 3h3"/></svg>PushCollector</strong><a href="demo.html">Demo</a>
-<select id="source" aria-label="Datakälla"><option>Kombinerat</option><option>Gemensamt arkiv</option><option>Lokalt arkiv</option></select>
+</style><link rel="stylesheet" href="deck.css">
+<header><strong><svg width="32" height="32"><rect width="32" height="32" rx="9" fill="#aff487"/><path stroke="#10200c" fill="none" stroke-width="2.5" d="M5 17h5l4-10 4 18 4-11 2 3h3"/></svg>PushCollector</strong><div id="tabs"><button>Flöde</button><button>Händelser</button><button>Statistik</button><button>Arkiv</button><button>Datakällor</button></div>
+<select id="source" aria-label="Datakälla"><option>Kombinerat</option><option>Gemensamt arkiv</option><option>Lokalt arkiv</option><option>Demo · fiktivt</option></select>
 <input type="file" id="files" accept=".csv" multiple hidden><button id="import">Importera CSV</button></header>
-<div id="counts"></div><div id="zone">Släpp CSV-filer här. Importen stannar i den här webbläsaren. Lokala poster har företräde vid samma ID.</div>
 <p role="status" id="notice"></p><p id="errors" role="alert"></p>
-<nav><input type="search" placeholder="Sök text eller medium" id="query"><select id="medium" aria-label="Medium"></select>
-<label>Från <input type="date" id="from"></label><label>Till <input type="date" id="to"></label><button id="today">Idag</button><button id="latest">Senaste arkivdag</button><button id="reset">Återställ filter</button></nav>
-<div class="line"><select id="quality" aria-label="Tidsanalys"><option>Alla pushar</option><option>Återlästa</option><option>Väntan ≥ 60 s</option><option>Många samtidigt</option></select><small id="report"></small></div>
+<div id="filters"><nav><input type="search" placeholder="Sök text eller medium" id="query"><select id="medium" aria-label="Medium"></select>
+<label>Från <input type="date" id="from"></label><label>Till <input type="date" id="to"></label><label>Kl. <input type="time" aria-label="Från klockan" id="start"> – <input type="time" aria-label="Till klockan" id="end"></label><button id="today">Idag</button><button id="latest">Senaste arkivdag</button><button id="reset">Återställ filter</button></nav>
+<div class="line"><select id="quality" aria-label="Tidsanalys"><option>Alla pushar</option><option>Återlästa</option><option>Väntan ≥ 60 s</option><option>Många samtidigt</option></select><select id="region" aria-label="Region"></select><small id="report"></small></div>
 <details><summary>Hur ska jag tolka tiderna?</summary>
 <p>Alla tider visas i Stockholmstid. Androids tid kan ändras när notisen uppdateras. Återläst betyder att posten hittades vid en senare kontroll. Väntan avser tiden från Androids notistid till att lyssnaren såg en vanlig push. Många samtidigt betyder minst fem appar under samma minut. Både en stor nyhet och fördröjd leverans kan ge sådana toppar. Äldre CSV-filer saknar uppgifter om återläsning och väntan.</p></details>
+</div>
+<section id="sources" hidden><div id="counts"></div><div id="zone">Släpp CSV-filer här. Importen stannar i den här webbläsaren. Lokala poster har företräde vid samma ID.</div>
+<details><summary>Hantera arkiv</summary><p>Delade filer i repots shared-mapp blir offentliga. Kontrollera innehållet först.</p><button id="clear">Rensa lokalt arkiv</button></details><a href="demo.html">Originaldemo med simulerade pushar</a></section>
+<section id="stream">
+<div class="line" id="toolbar"><button id="play">▷ Spela upp</button><select id="speed" aria-label="Hastighet"><option>1</option><option>10</option><option selected>60</option><option>600</option></select><input id="seek" type="range" aria-label="Historisk tid"><output id="moment"></output><button id="finish">Senaste</button><label><input id="sync" type="checkbox"> Synka scroll</label><button id="guide">Färger</button><button id="add">＋ Kolumn</button></div>
+<div id="board"></div></section>
+<section id="events" hidden></section>
+<dialog id="modal"><button class="close" onclick="this.parentNode.close()">Stäng ×</button><div id="content"></div></dialog>
 <div id="layout"><div><h2 id="heading"></h2><div id="feed"></div><button id="more">Visa fler</button></div>
 <aside><h2>Aktivitet per timme</h2><div id="hours"></div><div class="line"><small>00</small><span></span><small>12</small><span></span><small>23</small></div>
 <p id="summary"></p><small>Stockholmstid · tryck på en stapel för antal</small><hr><h2>Pushar per medium</h2><div id="apps"></div>
-<details><summary>Hantera arkiv</summary><p>Delade filer i repots shared-mapp blir offentliga. Kontrollera innehållet först.</p><button id="clear">Rensa lokalt arkiv</button></details></aside></div>
+</aside></div>
 <script type="module" src="archive.mjs"></script></html>

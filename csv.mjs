@@ -22,11 +22,19 @@ export function parse(text){
   }
   if(quoted)fail()
   finish()
-  if(rows.shift()?.join('|')!=='id|received|package|app|title|body') throw Error('Välj en CSV från PushCollector 0.3')
+  const header=rows.shift()?.join('|')
+  const base='id|received|package|app|title|body'
+  const extra=header===base+'|observed|saved|recovered'
+  if(!extra&&header!==base)throw Error('Välj en CSV från PushCollector')
   return rows.map((r,i)=>{
     const [id,t,pkg,app,title,body]=r.map(v=>v.replace(/^'(?='|\s*[=+@-])/,''))
-    if(r.length!==6||!id||!/^\d{10,13}$/.test(t)||!pkg||!app||!(title||body)) throw Error('Felaktig post '+(i+2))
-    return {id,t:Number(t),pkg,app,title,body}
+    if(r.length!==(extra?9:6)||!id||!/^\d{10,13}$/.test(t)||!pkg||!app||!(title||body)) throw Error('Felaktig post '+(i+2))
+    const item={id,t:Number(t),pkg,app,title,body}
+    if(extra){
+      if(!/^\d{10,13}$/.test(r[7])||(r[6]&&!/^\d{10,13}$/.test(r[6]))||!['0','1'].includes(r[8]))throw Error('Felaktiga tidsfält på rad '+(i+2))
+      Object.assign(item,{observed:Number(r[6])||null,saved:Number(r[7]),recovered:r[8]==='1'})
+    }
+    return item
   })
 }
 export function merge(a,b){

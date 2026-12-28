@@ -1,4 +1,19 @@
-# PushCollector Mobil 0.4
+# PushCollector Mobil 0.6
+
+Uppdatera via Hämta senaste version i Mobil. Behåll appen installerad. Exportera hela arkivet före första rensningen.
+
+## Rensning
+
+Automatisk rensning är avstängd från början. Välj Direkt, 15 minuter, en timme eller sex timmar efter lokal lagring. Appen kontrollerar när tjänsten körs och efter återläsning. Android kan skjuta upp kontrollerna. Rensa nu gäller även nyligen lagrade poster. Arkivet påverkas inte.
+
+Rensning gäller avvisbara notiser från valda appar. Gruppsammanfattningar, test och pågående notiser hoppas över. Före begäran jämförs källa, Androidtid, rubrik och text med databasen och den aktiva notisen kontrolleras på nytt. Android kan ändå byta innehåll mellan kontroll och rensning. Räknaren visar begäranden, inte bekräftade borttagningar.
+
+## Tidsanalys
+
+CSV har tre nya fält efter body. observed är när PushCollector observerade posten, saved är lokal lagringstid och recovered är 1 för återlästa poster. Äldre rader som exporteras igen kan sakna observed. Klockslag i CSV är Unix-millisekunder. En ny full export ger återläsningsstatus även för äldre poster i Mobil 0.5. Importera den lokalt för att komplettera äldre gemensamma data.
+
+På webben markeras minst fem olika appar samma minut och minst 60 sekunders väntan mellan Androids postTime och lyssnaren för direkt mottagna notiser. Det säger inget säkert om redaktionens utskickstid.
+
 
 [Hämta senaste signerade APK](https://github.com/wglitch/pushcollector/releases/latest/download/PushCollector.apk). På telefonen finns samma länk under **Hämta senaste version**. När en ny version publiceras öppnar du filen och väljer Uppdatera. Behåll appen installerad.
 

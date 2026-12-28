@@ -18,6 +18,9 @@ function node(parent,tag,text){
   parent.append(n)
   return n
 }
+const bursts=new Set()
+function late(x){return !x.recovered && x.observed && x.observed-x.t>=60000}
+function burst(x){return bursts.has(Math.floor(x.t/60000))}
 function showMore(){
   for(const x of filtered.slice(offset,offset+50)){
     const card=node($('feed'),'article','')
@@ -27,13 +30,24 @@ function showMore(){
     node(line,'time',date(x))
     node(card,'h3',x.title)
     node(card,'p',x.body)
+    const flags=[]
+    if(x.recovered)flags.push('Återläst')
+    if(late(x))flags.push('Väntan '+Math.floor((x.observed-x.t)/1000)+' s')
+    if(burst(x))flags.push('Många samtidigt')
+    if(flags.length)node(card,'small',flags.join(' · ')).style.color='#f1c88a'
+    if(x.saved){
+      const more=node(card,'details','')
+      node(more,'summary','Tidsstämplar')
+      node(more,'p','Android '+date(x)+'\nObserverad '+(x.observed?clock.format(x.observed):'okänd')+'\nSparad '+clock.format(x.saved))
+    }
   }
   offset+=50
   $('more').hidden=offset>=filtered.length
 }
 function render(){
   const q=$('query').value.toLowerCase().trim(),from=$('from').value,to=$('to').value
-  filtered=all.filter(x=>(!medium.value||x.pkg===medium.value)&&
+  const quality=[()=>true,x=>x.recovered,late,burst][$('quality').selectedIndex]
+  filtered=all.filter(x=>quality(x)&&(!medium.value||x.pkg===medium.value)&&
     (!from||date(x).slice(0,10)>=from)&&(!to||date(x).slice(0,10)<=to)&&
     (!q||[x.title,x.body,x.app,x.pkg].some(t=>t.toLowerCase().includes(q))))
   const stats=new Map(),hours=Array(24).fill(0)
@@ -44,6 +58,8 @@ function render(){
     hours[Number(date(x).slice(11,13))]++
     if(/\b(just nu|breaking)\b/i.test(x.title+' '+x.body))breaking++
   }
+  const known=filtered.filter(x=>x.saved)
+  $('report').textContent=filtered.filter(burst).length+' i toppar · '+(known.length?known.filter(x=>x.recovered).length+' återlästa · '+known.filter(late).length+' med väntan':'Äldre export')+' · '+(filtered.length-known.length)+' utan extrafält'
   $('heading').textContent=filtered.length+' pushar · '+stats.size+' medier'
   $('feed').replaceChildren()
   offset=0
@@ -70,12 +86,27 @@ function render(){
 function update(){
   const merged=merge(shared,local)
   all=[merged,shared,local][source.selectedIndex]
+  const minutes=new Map()
+  bursts.clear()
+  for(const x of all){
+    const key=Math.floor(x.t/60000)
+    if(!minutes.has(key))minutes.set(key,new Set())
+    if(minutes.get(key).add(x.pkg).size>=5)bursts.add(key)
+  }
   $('counts').textContent='Gemensamt '+shared.length+'   ·   Lokalt '+local.length+'   ·   Överlapp '+(shared.length+local.length-merged.length)+'   ·   Unika '+merged.length
   medium.replaceChildren(new Option('Alla medier',''))
   for(const [pkg,name] of new Map(all.map(x=>[x.pkg,x.app])))medium.add(new Option(name,pkg))
   render()
 }
+$('quality').onchange=render
+function day(t){
+  $('from').value=$('to').value=clock.format(t).slice(0,10)
+  render()
+}
+$('today').onclick=()=>day(Date.now())
+$('latest').onclick=()=>{if(all.length)day(all[0].t)}
 function reset(){
+  $('quality').selectedIndex=0
   for(const id of ['query','from','to','medium'])$(id).value=''
   render()
 }

@@ -17,10 +17,10 @@ private val disk = Executors.newSingleThreadExecutor()
 private val network = Executors.newSingleThreadExecutor()
 private val Context.config get() = getSharedPreferences("collector", 0)
 
-private class Store(c: Context): SQLiteOpenHelper(c, "collector.db", null, 2) {
+private class Store(c: Context): SQLiteOpenHelper(c, "collector.db", null, 3) {
     override fun onCreate(db: SQLiteDatabase) {
         db.execSQL("CREATE TABLE queue(payload TEXT, sent INTEGER DEFAULT 0, created INTEGER, source TEXT)")
-        onUpgrade(db,1,2)
+        onUpgrade(db,1,3)
     }
     override fun onUpgrade(db: SQLiteDatabase, old: Int, new: Int) {
         if(old<2) {
@@ -28,6 +28,7 @@ private class Store(c: Context): SQLiteOpenHelper(c, "collector.db", null, 2) {
             db.execSQL("ALTER TABLE queue ADD COLUMN recovered INTEGER DEFAULT 0")
             db.execSQL("CREATE INDEX queue_match ON queue(source,posted)")
         }
+        if(old<3) db.execSQL("ALTER TABLE queue ADD COLUMN observed INTEGER")
     }
 }
 private fun Context.sync(done: () -> Unit = {}) {
@@ -105,10 +106,13 @@ class Listener: NotificationListenerService() {
         Health.online=true
         Health.record(this,"Ansluten")
         current=this
+        timer.removeCallbacks(autoCheck)
+        timer.postDelayed(autoCheck,60000)
         scan()
     }
     override fun onListenerDisconnected() {
         super.onListenerDisconnected()
+        timer.removeCallbacks(autoCheck)
         current=null
         Health.online=false
         Health.record(this,"Frånkopplad")
@@ -116,12 +120,14 @@ class Listener: NotificationListenerService() {
     }
     override fun onDestroy() {
         if(Health.online) Health.record(this,"Tjänsten stoppades")
+        timer.removeCallbacks(autoCheck)
         current=null
         Health.online=false
+        cleaner.shutdown()
         super.onDestroy()
     }
     companion object {
-        var current:Listener?=null
+        @Volatile var current:Listener?=null
             private set
     }
     fun scan() {
@@ -136,6 +142,7 @@ class Listener: NotificationListenerService() {
             runCatching { extract(n,true) }.getOrNull()
         }
         config.edit().putString("scan","Läser notisfältet…").apply()
+        config.edit().putInt("activeCount",candidates.size).apply()
         disk.execute {
             var added=0
             var errors=0
@@ -161,6 +168,7 @@ class Listener: NotificationListenerService() {
                 Health.revision++
                 ctx.sync()
             }
+            if(current==this) clean(false)
         }
     }
 
@@ -178,30 +186,91 @@ class Listener: NotificationListenerService() {
         return JSONObject().put("id",UUID.randomUUID().toString()).put("package",pkg)
             .put("title",title.take(1000)).put("body",body.take(8000)).put("received",n.postTime)
     }
-    private fun save(db:SQLiteDatabase,data:JSONObject,recovery:Boolean):Boolean {
-        val pkg=data.getString("package")
-        val stamp=data.getLong("received")
-        db.rawQuery("SELECT payload FROM queue WHERE source=? AND (posted=? OR posted IS NULL)",
-            arrayOf(pkg,stamp.toString())).use { rows ->
+    private val cleaner=Executors.newSingleThreadExecutor()
+    private val cleaning=java.util.concurrent.atomic.AtomicBoolean()
+    private val timer=android.os.Handler(android.os.Looper.getMainLooper())
+    private val autoCheck=object:Runnable {
+        override fun run() {
+            if(current!=this@Listener) return
+            clean(false)
+            timer.postDelayed(this,60000)
+        }
+    }
+    fun clean(manual:Boolean) {
+        val delay=config.getInt("delay",-1)
+        if(!manual && delay<0) return
+        if(!cleaning.compareAndSet(false,true)) return
+        cleaner.execute {
+            try {
+                val candidates=activeNotifications ?: return@execute
+                var requested=0
+                Store(applicationContext).use { store ->
+                    val db=store.readableDatabase
+                    for(n in candidates) {
+                        if(current!=this || (!manual && config.getInt("delay",-1)!=delay)) break
+                        if(!n.isClearable || n.isOngoing || n.packageName==packageName) continue
+                        val item=extract(n,true) ?: continue
+                        val saved=storedAt(db,item) ?: continue
+                        if(!manual && System.currentTimeMillis()-saved<delay*60000L) continue
+                        val fresh=activeNotificationsFor(n.key) ?: continue
+                        if(!fresh.isClearable || fresh.isOngoing || fresh.postTime!=n.postTime) continue
+                        val check=extract(fresh,true) ?: continue
+                        if(!matches(item,check) || current!=this) continue
+                        cancelNotification(fresh.key)
+                        requested++
+                    }
+                }
+                val remaining=activeNotifications?.count { extract(it,true)!=null } ?: -1
+                val prefs=config.edit().putInt("activeCount",remaining)
+                if(manual || requested>0) {
+                    val label=if(manual) "Manuell" else "Automatisk"
+                    prefs.putString("lastClean","$label · begärt rensning av $requested")
+                    if(!manual) prefs.putInt("cleanTotal",config.getInt("cleanTotal",0)+requested)
+                }
+                prefs.apply()
+            } catch(_:Exception) {
+                Health.record(this,"Rensning avbruten")
+            } finally { cleaning.set(false) }
+        }
+    }
+    private fun activeNotificationsFor(key:String):StatusBarNotification? =
+        getActiveNotifications(arrayOf(key))?.singleOrNull { it.key==key }
+
+    private fun matches(a:JSONObject,b:JSONObject)=
+        a.getString("package")==b.getString("package") &&
+        a.getLong("received")==b.getLong("received") &&
+        a.getString("title")==b.getString("title") && a.getString("body")==b.getString("body")
+
+    private fun storedAt(db:SQLiteDatabase,data:JSONObject):Long? {
+        db.rawQuery("SELECT payload,created FROM queue WHERE source=? AND (posted=? OR posted IS NULL)",
+            arrayOf(data.getString("package"),data.getLong("received").toString())).use { rows ->
             while(rows.moveToNext()) {
-                val old=JSONObject(rows.getString(0))
-                if(old.getLong("received")==stamp && old.getString("title")==data.getString("title") &&
-                    old.getString("body")==data.getString("body")) return false
+                if(matches(JSONObject(rows.getString(0)),data)) return rows.getLong(1)
             }
         }
-        db.execSQL("INSERT INTO queue(payload,created,source,sent,posted,recovered) VALUES(?,?,?,?,?,?)",
-            arrayOf(data.toString(),System.currentTimeMillis(),pkg,if(pkg==packageName) 2 else 0,stamp,if(recovery) 1 else 0))
+        return null
+    }
+    private fun save(db:SQLiteDatabase,data:JSONObject,recovery:Boolean,observed:Long=System.currentTimeMillis()):Boolean {
+        val pkg=data.getString("package")
+        val stamp=data.getLong("received")
+        if(storedAt(db,data)!=null) return false
+        db.execSQL("INSERT INTO queue(payload,created,source,sent,posted,recovered,observed) VALUES(?,?,?,?,?,?,?)",
+            arrayOf(data.toString(),System.currentTimeMillis(),pkg,if(pkg==packageName) 2 else 0,stamp,if(recovery) 1 else 0,observed))
         return true
     }
     override fun onNotificationPosted(n:StatusBarNotification) {
+        val observed=System.currentTimeMillis()
         val item=extract(n,false) ?: return
         val test=n.packageName==packageName
         disk.execute {
-            val inserted=Store(applicationContext).use { save(it.writableDatabase,item,false) }
+            val inserted=Store(applicationContext).use { save(it.writableDatabase,item,false,observed) }
             if(inserted) {
                 config.edit().putString("last",Health.time()+(if(test) " · test" else "")).apply()
                 Health.revision++
-                if(!test) sync()
+                if(!test) {
+                    sync()
+                    if(current==this && config.getInt("delay",-1)==0) clean(false)
+                }
             }
         }
     }
@@ -245,9 +314,9 @@ class Main: Activity() {
                 var count=0
                 val names=mutableMapOf<String,String>()
                 checkNotNull(contentResolver.openOutputStream(uri,"wt")).bufferedWriter(Charsets.UTF_8).use { out ->
-                    out.write("\uFEFFid,received,package,app,title,body\r\n")
+                    out.write("\uFEFFid,received,package,app,title,body,observed,saved,recovered\r\n")
                     Store(applicationContext).use { store ->
-                        store.readableDatabase.rawQuery("SELECT payload FROM queue WHERE sent!=2 AND created>=? AND created<=? ORDER BY created",
+                        store.readableDatabase.rawQuery("SELECT payload,observed,created,recovered FROM queue WHERE sent!=2 AND created>=? AND created<=? ORDER BY created",
                             arrayOf(from.toString(),until.toString())).use { rows ->
                             while(rows.moveToNext()) {
                                 val d=JSONObject(rows.getString(0))
@@ -255,7 +324,7 @@ class Main: Activity() {
                                 val name=names.getOrPut(pkg) {
                                     runCatching { packageManager.getApplicationLabel(packageManager.getApplicationInfo(pkg,0)).toString() }.getOrDefault(pkg)
                                 }
-                                val fields=listOf(d.getString("id"),d.getLong("received").toString(),pkg,name,d.getString("title"),d.getString("body"))
+                                val fields=listOf(d.getString("id"),d.getLong("received").toString(),pkg,name,d.getString("title"),d.getString("body"),rows.getString(1).orEmpty(),rows.getString(2),rows.getString(3))
                                 out.write(fields.joinToString(",") { value ->
                                     val safe=if(value.startsWith("'") || value.trimStart().firstOrNull() in listOf('=','+','-','@')) "'"+value else value
                                     val quote=34.toChar().toString()
@@ -326,7 +395,7 @@ class Main: Activity() {
             try {
                 val found=mutableSetOf<String>()
                 checkNotNull(contentResolver.openInputStream(uri)).bufferedReader().use { reader ->
-                    require(reader.readLine().removePrefix("\uFEFF")=="id,received,package,app,title,body")
+                    require(reader.readLine().removePrefix("\uFEFF").startsWith("id,received,package,app,title,body"))
                     var inside=false
                     val start=Regex("""^"[0-9a-f-]{36}","[0-9]+","([A-Za-z0-9_.]+)",""")
                     reader.forEachLine { line ->
@@ -361,7 +430,9 @@ class Main: Activity() {
         Store(this).use { store ->
             store.readableDatabase.rawQuery("SELECT count(*),sum(sent=0) FROM queue WHERE sent!=2",null).use {
                 it.moveToFirst()
-                info.text = config.getString("scan","")+"\nSenaste bakgrundskontroll: "+config.getString("check","–")+"\nSenast sparad: "+config.getString("last","–")+"\nNotisåtkomst "+(if(enabled) "beviljad" else "saknas")+
+                info.text = "Aktiva vid kontroll: "+config.getInt("activeCount",-1).let { if(it<0) "–" else it.toString() }+
+                    "\nAutomatiska rensningsbegäranden: "+config.getInt("cleanTotal",0)+"\n"+
+                    config.getString("lastClean","")+"\n"+config.getString("scan","")+"\nSenaste bakgrundskontroll: "+config.getString("check","–")+"\nSenast sparad: "+config.getString("last","–")+"\nNotisåtkomst "+(if(enabled) "beviljad" else "saknas")+
                     "\nLokalt: "+it.getInt(0)+"   I kö: "+it.getInt(1)+"\n"+config.getString("status","")
             }
         }
@@ -382,6 +453,31 @@ class Main: Activity() {
         label("PushCollector Mobil  /  "+BuildConfig.VERSION_NAME).textSize=26f
         indicator=label("")
         info=label("")
+        val delays=listOf(-1,0,15,60,360)
+        val choices=arrayOf("Aldrig","Direkt efter lagring","Efter 15 minuter","Efter en timme","Efter sex timmar")
+        fun setting()="Automatisk rensning · "+choices[delays.indexOf(config.getInt("delay",-1)).coerceAtLeast(0)]
+        val settings=Button(this).apply { text=setting() }
+        box.addView(settings)
+        settings.setOnClickListener {
+            AlertDialog.Builder(this).setTitle("Rensa sparade aviseringar från valda appar")
+                .setItems(choices) { _,i ->
+                    fun applyDelay() {
+                        config.edit().putInt("delay",delays[i]).apply()
+                        settings.text=setting()
+                        Listener.current?.clean(false)
+                    }
+                    if(i==0) applyDelay() else AlertDialog.Builder(this)
+                        .setMessage("Även äldre sparade aviseringar kan försvinna från notisfältet direkt. Arkivet behålls.")
+                        .setPositiveButton("Aktivera"){_,_->applyDelay()}
+                        .setNegativeButton("Avbryt",null).show()
+                }.show()
+        }
+        button("Rensa nu") {
+            AlertDialog.Builder(this).setMessage("Ta bort redan arkiverade aviseringar från valda appar ur notisfältet? Arkivet behålls.")
+                .setPositiveButton("Rensa"){_,_->Listener.current?.clean(true)
+                    ?: Toast.makeText(this,"Lyssnaren är frånkopplad",Toast.LENGTH_LONG).show()}
+                .setNegativeButton("Avbryt",null).show()
+        }
         button("Läs in kvarvarande notiser") {
             val listener=Listener.current
             if(listener!=null) listener.scan()

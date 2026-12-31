@@ -31,4 +31,15 @@ const page=await call(path,env.PC_READ,200)
 assert.equal(page.rows.length,1)
 assert.equal(page.rows[0].body,d.body)
 assert.equal((await call(path+'?after='+page.after,env.PC_READ,200)).rows.length,0)
+for(const [value,reason] of [[undefined,'saknas'],['kort','för kort'],[env.PC_WRITE+' ','blanksteg'],[env.PC_WRITE+'ö','ASCII'],[env.PC_READ,'olika']]){
+  const broken={...env,PC_WRITE:value}
+  const response=await worker.fetch(new Request('https://example.org/'),broken)
+  assert.equal(response.status,503)
+  const {error}=await response.json()
+  assert.ok(error.includes('PC_WRITE') && error.includes(reason))
+  assert.ok(!error.includes(env.PC_READ) && !error.includes(env.PC_WRITE))
+  const blocked=await worker.fetch(new Request('https://example.org/api/pushes'),broken)
+  assert.equal(blocked.status,503)
+  assert.equal((await blocked.json()).error,'Configuration error')
+}
 console.log('OK')

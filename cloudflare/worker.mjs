@@ -21,8 +21,21 @@ export default {
     if (url.pathname === '/api/pushes' && method === 'OPTIONS')
       return new Response(null,{status:204,headers})
     if (!env.DB) return error('D1 binding DB missing',503)
-    if (![env.PC_READ,env.PC_WRITE].every(k=>typeof k==='string' && /^[!-~]{20,}$/.test(k)) ||
-        env.PC_READ===env.PC_WRITE) return error('Check PC_READ and PC_WRITE',503)
+    const issues=[]
+    for (const name of ['PC_READ','PC_WRITE']) {
+      const value=env[name]
+      if (typeof value!=='string' || !value) {
+        issues.push(name+' saknas eller är tom')
+        continue
+      }
+      if (value.length<20) issues.push(name+' är för kort (minst 20 tecken)')
+      if (/\s/u.test(value)) issues.push(name+' innehåller blanksteg, radbyte eller annat mellanrum')
+      if (/[^!-~\s]/u.test(value)) issues.push(name+' innehåller tecken utanför tillåten ASCII')
+    }
+    if (env.PC_READ && env.PC_READ===env.PC_WRITE)
+      issues.push('PC_READ och PC_WRITE måste vara olika')
+    if (issues.length) return error(url.pathname==='/' && method==='GET'
+      ? issues.join('. ') : 'Configuration error',503)
     try {
       if (url.pathname==='/' && method==='GET') {
         await env.DB.prepare('SELECT seq FROM pushes LIMIT 1').first()

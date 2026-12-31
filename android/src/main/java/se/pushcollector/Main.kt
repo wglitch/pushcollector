@@ -31,41 +31,116 @@ private class Store(c: Context): SQLiteOpenHelper(c, "collector.db", null, 3) {
         if(old<3) db.execSQL("ALTER TABLE queue ADD COLUMN observed INTEGER")
     }
 }
-private fun Context.sync(done: () -> Unit = {}) {
-    val c = applicationContext
+private val pending=java.util.concurrent.atomic.AtomicBoolean()
+private fun Context.scheduleSync() {
+    val c=applicationContext
+    if(pending.compareAndSet(false,true)) android.os.Handler(android.os.Looper.getMainLooper()).postDelayed({
+        pending.set(false)
+        c.sync()
+    },10000)
+}
+
+private class HttpFailure(val code:Int):Exception()
+private fun post(address:String,token:String,path:String,data:String):JSONObject {
+    val conn=URL("$address/api/$path").openConnection() as HttpsURLConnection
+    try {
+        conn.instanceFollowRedirects=false
+        conn.connectTimeout=10000
+        conn.readTimeout=20000
+        conn.requestMethod="POST"
+        conn.doOutput=true
+        conn.setRequestProperty("Authorization","Bearer $token")
+        conn.setRequestProperty("Content-Type","application/json")
+        conn.outputStream.use { it.write(data.toByteArray()) }
+        if(conn.responseCode !in 200..299) throw HttpFailure(conn.responseCode)
+        return JSONObject(conn.inputStream.bufferedReader().use { it.readText() })
+    } finally { conn.disconnect() }
+}
+
+private fun problem(e:Exception)=when(e) {
+    is HttpFailure -> "HTTP ${e.code} · "+when(e.code) {
+        401,403 -> "Kontrollera skrivnyckeln PC_WRITE"
+        404,405 -> "Kontrollera serveradress och API-version"
+        429 -> "För många försök, vänta en stund"
+        503 -> "Kontrollera serverns databas och inställningar"
+        else -> "Servern avvisade anropet"
+    }
+    is java.net.UnknownHostException -> "Hittar inte servern. Kontrollera adress och nät."
+    is java.net.SocketTimeoutException -> "Tidsgränsen överskreds"
+    is javax.net.ssl.SSLException -> "Fel vid säker anslutning"
+    is SQLiteException -> "Fel i telefonens databas"
+    is java.io.IOException -> "Nätverksfel"
+    else -> "Oväntat svar eller datafel · "+e.javaClass.simpleName
+}
+
+private fun Context.sync(progress:(String)->Unit={},done: () -> Unit = {}) {
+    val c=applicationContext
     network.execute {
+        var sent=0
+        var skipped=0
+        fun report(message:String) {
+            c.config.edit().putString("status",message).apply()
+            progress(message)
+        }
         try {
-            val url = c.config.getString("url","").orEmpty()
-            val token = c.config.getString("token","").orEmpty()
-            if (url.isBlank() || token.isBlank()) return@execute
+            val settings=c.config.all
+            val url=settings["url"] as? String ?: ""
+            val token=settings["token"] as? String ?: ""
+            if(url.isBlank() || token.isBlank()) return@execute
+            var legacy=false
             Store(c).use { store ->
-                val db = store.writableDatabase
-                db.delete("queue","sent=1 AND created<?", arrayOf((System.currentTimeMillis()-604800000L).toString()))
-                while (url == c.config.getString("url","")) {
-                    val row = db.rawQuery("SELECT rowid,payload FROM queue WHERE sent=0 ORDER BY rowid LIMIT 1",null).use {
-                        if (it.moveToFirst()) it.getLong(0) to it.getString(1) else null
-                    } ?: break
-                    val conn = URL("$url/api/pushes").openConnection() as HttpsURLConnection
+                val db=store.writableDatabase
+                var cursor=0L
+                while(url==c.config.getString("url","") && token==c.config.getString("token","")) {
+                    val batch=org.json.JSONArray()
+                    val rows=mutableListOf<Long>()
+                    db.rawQuery("SELECT rowid,payload,observed,created,recovered FROM queue WHERE sent=0 AND rowid>? ORDER BY rowid LIMIT 20",arrayOf(cursor.toString())).use { q ->
+                        while(q.moveToNext()) {
+                            val d=JSONObject(q.getString(1))
+                            if(!legacy) {
+                                if(!q.isNull(2)) d.put("observed",q.getLong(2))
+                                d.put("saved",q.getLong(3)).put("recovered",q.getInt(4))
+                            }
+                            rows.add(q.getLong(0))
+                            batch.put(d)
+                            if(legacy) break
+                        }
+                    }
+                    if(rows.isEmpty()) break
+                    val ids=try {
+                        if(legacy) {
+                            val ack=post(url,token,"pushes",batch.getJSONObject(0).toString())
+                            check(ack.getString("id")==batch.getJSONObject(0).getString("id"))
+                            setOf(ack.getString("id"))
+                        } else {
+                            val ack=post(url,token,"batch",batch.toString()).getJSONArray("accepted")
+                            (0 until ack.length()).map { ack.getString(it) }.toSet()
+                        }
+                    } catch(e:HttpFailure) {
+                        if(!legacy && e.code in listOf(404,405)) { legacy=true; continue }
+                        if(legacy && e.code in listOf(400,409,413)) emptySet<String>() else throw e
+                    }
+                    db.beginTransaction()
                     try {
-                        conn.instanceFollowRedirects = false
-                        conn.connectTimeout = 8000
-                        conn.readTimeout = 8000
-                        conn.requestMethod = "POST"
-                        conn.doOutput = true
-                        conn.setRequestProperty("Authorization","Bearer $token")
-                        conn.setRequestProperty("Content-Type","application/json")
-                        conn.outputStream.use { it.write(row.second.toByteArray()) }
-                        check(conn.responseCode == 201)
-                        check(JSONObject(conn.inputStream.bufferedReader().use { it.readText() }).getString("id") == JSONObject(row.second).getString("id"))
-                        db.execSQL("UPDATE queue SET sent=1 WHERE rowid=?",arrayOf(row.first))
-                    } finally { conn.disconnect() }
+                        rows.forEachIndexed { i,id ->
+                            if(batch.getJSONObject(i).getString("id") in ids)
+                                db.execSQL("UPDATE queue SET sent=1 WHERE rowid=?",arrayOf(id))
+                            else skipped++
+                        }
+                        db.setTransactionSuccessful()
+                    } finally { db.endTransaction() }
+                    sent+=ids.size
+                    cursor=rows.last()
+                    report("Synkar · $sent bekräftade · $skipped avvisade")
                 }
+                db.delete("queue","sent=1 AND created<?", arrayOf((System.currentTimeMillis()-604800000L).toString()))
             }
-        } catch (_: Exception) {
-            c.config.edit().putString("status","Överföringsfel. Kontrollera nät, adress och nyckel.").apply()
-            return@execute
+            report(if(skipped==0) "Synk klar · $sent bekräftade" else "$sent bekräftade · $skipped avvisade ligger kvar i kön")
+        } catch(e:Exception) {
+            val message=problem(e)
+            report("$message · $sent bekräftade")
+            Health.record(c,"Synk · $message")
         } finally { done() }
-        c.config.edit().putString("status","Kön är skickad").apply()
     }
 }
 class Retry: JobService() {
@@ -166,7 +241,7 @@ class Listener: NotificationListenerService() {
             if(added>0) {
                 config.edit().putString("last",Health.time()+" · återläst").apply()
                 Health.revision++
-                ctx.sync()
+                ctx.scheduleSync()
             }
             if(current==this) clean(false)
         }
@@ -268,7 +343,7 @@ class Listener: NotificationListenerService() {
                 config.edit().putString("last",Health.time()+(if(test) " · test" else "")).apply()
                 Health.revision++
                 if(!test) {
-                    sync()
+                    scheduleSync()
                     if(current==this && config.getInt("delay",-1)==0) clean(false)
                 }
             }
@@ -506,18 +581,39 @@ class Main: Activity() {
         label("Lämna tomt för lokal insamling. Vid anslutning skickas även tidigare köade pushar.")
         val url=EditText(this).apply { hint="https://server"; setText(config.getString("url","")); box.addView(this) }
         val key=EditText(this).apply { hint="Skrivnyckel"; inputType=129; setText(config.getString("token","")); box.addView(this) }
-        button("Spara och synka") {
+        val result=label(config.getString("status","").orEmpty())
+        fun submit(test:Boolean) {
             val address=url.text.toString().trim().trimEnd('/')
             val token=key.text.toString().trim()
-            if (address.isNotEmpty() && (!address.startsWith("https://") || token.isBlank())) {
-                url.error="HTTPS och nyckel krävs"
-            } else {
-                config.edit().putString("url",address).putString("token",if(address.isEmpty()) "" else token)
-                    .putString("status",if(address.isEmpty()) "Lokalt läge" else "Synkar").apply()
-                refresh()
-                sync { runOnUiThread { refresh() } }
+            val uri=android.net.Uri.parse(address)
+            if((test || address.isNotEmpty()) && (uri.scheme!="https" || uri.host.isNullOrEmpty() || uri.userInfo!=null || uri.query!=null || uri.fragment!=null || !uri.path.isNullOrEmpty())) {
+                url.error="Ange https:// och servernamnet utan /api"
+                return
             }
+            if(address.isNotEmpty() && (token.isEmpty() || token.any { it !in '!'..'~' })) {
+                key.error="Ange PC_WRITE utan mellanslag eller specialbokstäver"
+                return
+            }
+            if(test) {
+                result.text="Testar anslutningen…"
+                network.execute {
+                    val message=try {
+                        check(post(address,token,"test","{}").getString("status")=="OK")
+                        "Anslutning OK · skrivnyckel godkänd · inga pushar skickades av testet"
+                    } catch(e:Exception) { problem(e) }
+                    runOnUiThread { result.text=message }
+                }
+                return
+            }
+            val message=if(address.isEmpty()) "Lokalt läge" else "Sparat · synkar…"
+            config.edit().putString("url",address).putString("token",if(address.isEmpty()) "" else token)
+                .putString("status",message).apply()
+            result.text=message
+            refresh()
+            if(address.isNotEmpty()) sync({ msg -> runOnUiThread { result.text=msg } }) { runOnUiThread { refresh() } }
         }
+        button("Testa anslutning") { submit(true) }
+        button("Spara och synka") { submit(false) }
         label("Samla endast från valda appar")
         packageManager.queryIntentActivities(Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER),0)
             .distinctBy { it.activityInfo.packageName }.sortedBy { it.loadLabel(packageManager).toString() }

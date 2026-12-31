@@ -1,0 +1,34 @@
+import {DatabaseSync} from 'node:sqlite'
+import assert from 'node:assert/strict'
+import worker from './worker.mjs'
+const sql=new DatabaseSync(':memory:')
+sql.exec('CREATE TABLE pushes(seq INTEGER PRIMARY KEY AUTOINCREMENT,id TEXT NOT NULL UNIQUE,package TEXT NOT NULL,app TEXT,title TEXT,body TEXT,received INTEGER NOT NULL,observed INTEGER,saved INTEGER,recovered INTEGER DEFAULT 0,device TEXT,server_received INTEGER NOT NULL)')
+const DB={
+  prepare(query){
+    const stmt=sql.prepare(query)
+    return {bind(...args){this.args=args;return this},first(){return stmt.get()},all(){return {results:stmt.all(...(this.args||[]))}}}
+  },
+  batch(stmts){return stmts.map(stmt=>stmt.all())}
+}
+const env={DB,PC_WRITE:crypto.randomUUID(),PC_READ:crypto.randomUUID()}
+async function call(path,key,status,d){
+  const res=await worker.fetch(new Request('https://example.org'+path,{
+    method:d?'POST':'GET',headers:{Authorization:'Bearer '+key,'Content-Type':'application/json'},
+    body:JSON.stringify(d)
+  }),env)
+  assert.equal(res.status,status)
+  return res.json()
+}
+const path='/api/pushes'
+const d={id:crypto.randomUUID(),package:'se.example',title:'Ö',body:'Åäö',received:Date.now()}
+await call('/',null,200)
+await call(path,env.PC_READ,401,d)
+await call(path,env.PC_WRITE,401)
+await call(path,env.PC_WRITE,400,{})
+for(let i=0;i<2;i++)assert.equal((await call(path,env.PC_WRITE,201,d)).id,d.id)
+await call(path,env.PC_WRITE,409,{...d,title:'other'})
+const page=await call(path,env.PC_READ,200)
+assert.equal(page.rows.length,1)
+assert.equal(page.rows[0].body,d.body)
+assert.equal((await call(path+'?after='+page.after,env.PC_READ,200)).rows.length,0)
+console.log('OK')

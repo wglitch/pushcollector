@@ -1,0 +1,73 @@
+// PushCollector. Bind D1 as DB and set PC_WRITE and PC_READ as separate secrets.
+const origin = 'https://wglitch.github.io'
+const timestamp = n => Number.isSafeInteger(n) && n > 0 && n < 1e14
+const string = (s,max) => typeof s === 'string' && s.length <= max
+
+export default {
+  async fetch(request, env) {
+    const url = new URL(request.url)
+    const method = request.method
+    const headers = {
+      'Cache-Control':'no-store',
+      'X-Content-Type-Options':'nosniff',
+      'Access-Control-Allow-Origin':origin,
+      'Access-Control-Allow-Methods':'GET, OPTIONS',
+      'Access-Control-Allow-Headers':'Authorization',
+      'Access-Control-Max-Age':'3600'
+    }
+    const reply = (data,status=200) => Response.json(data,{status,headers})
+    const error = (message,status) => reply({error:message},status)
+    if (url.protocol !== 'https:') return error('HTTPS required',400)
+    if (url.pathname === '/api/pushes' && method === 'OPTIONS')
+      return new Response(null,{status:204,headers})
+    if (!env.DB) return error('D1 binding DB missing',503)
+    if (![env.PC_READ,env.PC_WRITE].every(k=>typeof k==='string' && /^[!-~]{20,}$/.test(k)) ||
+        env.PC_READ===env.PC_WRITE) return error('Check PC_READ and PC_WRITE',503)
+    try {
+      if (url.pathname==='/' && method==='GET') {
+        await env.DB.prepare('SELECT seq FROM pushes LIMIT 1').first()
+        return reply({status:'OK',database:'OK'})
+      }
+      if (url.pathname!=='/api/pushes') return error('Not found',404)
+      if (!['GET','POST'].includes(method)) return error('Method not allowed',405)
+      const key = method==='GET' ? env.PC_READ : env.PC_WRITE
+      if (request.headers.get('Authorization')!=='Bearer '+key) return error('Unauthorized',401)
+      if (method==='GET') {
+        const after=url.searchParams.get('after')
+        if (after!==null && (!/^\d+$/.test(after)||!Number.isSafeInteger(Number(after))))
+          return error('Invalid cursor',400)
+        const stmt=after===null ?
+          env.DB.prepare('SELECT * FROM pushes ORDER BY seq DESC LIMIT 100') :
+          env.DB.prepare('SELECT * FROM pushes WHERE seq>? ORDER BY seq LIMIT 100').bind(Number(after))
+        const {results}=await stmt.all()
+        if (after===null) results.reverse()
+        return reply({rows:results,after:results.at(-1)?.seq??Number(after)})
+      }
+      if (!request.headers.get('Content-Type')?.toLowerCase().startsWith('application/json'))
+        return error('Expected JSON',415)
+      if (Number(request.headers.get('Content-Length'))>131072) return error('Too large',413)
+      const text=await request.text()
+      if (text.length>131072) return error('Too large',413)
+      let d
+      try { d=JSON.parse(text) } catch { return error('Invalid JSON',400) }
+      if (!d || !string(d.id,36) || !/^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i.test(d.id) ||
+          !string(d.package,255) || !/^[a-zA-Z0-9_.]+$/.test(d.package) ||
+          !string(d.title,1000)||!string(d.body,8000)||!timestamp(d.received) ||
+          ![d.observed,d.saved].every(v=>v==null||timestamp(v)) ||
+          ![null,undefined,0,1,false,true].includes(d.recovered) ||
+          !string(d.app??'',255)||!string(d.device??'',128)) return error('Invalid push',400)
+      const insert=env.DB.prepare(
+        'INSERT INTO pushes(id,package,app,title,body,received,observed,saved,recovered,device,server_received) VALUES(?,?,?,?,?,?,?,?,?,?,?) ON CONFLICT(id) DO NOTHING'
+      ).bind(d.id,d.package,d.app??null,d.title,d.body,d.received,d.observed??null,d.saved??null,
+             d.recovered==null?null:Number(d.recovered),d.device??null,Date.now())
+      const select=env.DB.prepare('SELECT package,title,body,received FROM pushes WHERE id=?').bind(d.id)
+      const [,check]=await env.DB.batch([insert,select])
+      const row=check.results[0]
+      if (!row || ['package','title','body','received'].some(k=>row[k]!==d[k]))
+        return error('Conflicting push ID',409)
+      return reply({id:d.id},201)
+    } catch {
+      return error('Check D1 binding and pushes table',503)
+    }
+  }
+}

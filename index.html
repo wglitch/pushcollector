@@ -18,9 +18,9 @@ time,.line span{margin-left:auto;font-variant-numeric:tabular-nums}#apps button{
 @media(max-width:780px){#layout{display:flex;flex-direction:column}aside{width:100%}#apps{max-height:210px;overflow:auto}}
 </style><link rel="stylesheet" href="deck.css">
 <header><strong><svg width="32" height="32"><rect width="32" height="32" rx="9" fill="#aff487"/><path stroke="#10200c" fill="none" stroke-width="2.5" d="M5 17h5l4-10 4 18 4-11 2 3h3"/></svg>PushCollector</strong><div id="tabs"><button>Flöde</button><button>Händelser</button><button>Statistik</button><button>Arkiv</button><button>Datakällor</button></div>
-<select id="source" aria-label="Datakälla"><option>Kombinerat</option><option>Gemensamt arkiv</option><option>Lokalt arkiv</option><option>Demo · fiktivt</option></select>
-<input type="file" id="files" accept=".csv" multiple hidden><button id="import">Importera CSV</button></header>
-<p role="status" id="notice"></p><p id="errors" role="alert"></p>
+<select id="source" aria-label="Datakälla"><option>Kombinerat</option><option>Gemensamt arkiv</option><option>Lokalt arkiv</option><option>Demo · fiktivt</option><option>Live</option></select>
+<button id="liveButton">Anslut live</button><input type="file" id="files" accept=".csv" multiple hidden><button id="import">Importera CSV</button></header>
+<small style="color:#aff487" id="liveStatus"></small><p role="status" id="notice"></p><p id="errors" role="alert"></p>
 <div id="filters"><nav><input type="search" placeholder="Sök text eller medium" id="query"><select id="medium" aria-label="Medium"></select>
 <label>Från <input type="date" id="from"></label><label>Till <input type="date" id="to"></label><label>Kl. <input type="time" aria-label="Från klockan" id="start"> – <input type="time" aria-label="Till klockan" id="end"></label><button id="today">Idag</button><button id="latest">Senaste arkivdag</button><button id="reset">Återställ filter</button></nav>
 <div class="line"><select id="quality" aria-label="Tidsanalys"><option>Alla pushar</option><option>Återlästa</option><option>Väntan ≥ 60 s</option><option>Många samtidigt</option></select><select id="region" aria-label="Region"></select><small id="report"></small></div>

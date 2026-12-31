@@ -154,7 +154,7 @@ function interactive(a,fn){
   a.onkeydown=e=>{if(e.key==='Enter')fn()}
 }
 function card(parent,x){
-  const a=node(parent,'article','');a.className=x.kind;a.dataset.time=x.t
+  const a=node(parent,'article','');a.className=x.kind;a.dataset.time=x.t;a.dataset.push=x.id
   const line=node(a,'div','');line.className='line'
   const icon=node(line,'i',x.app.split(/[- ]/).map(w=>w[0]).join('').slice(0,3).toUpperCase())
   if(icon.textContent.length===1)icon.textContent=x.app.slice(0,2).toUpperCase()
@@ -163,6 +163,7 @@ function card(parent,x){
   node(line,'time',date(x).slice(11)).title=date(x)
   if(x.title&&x.title.toLowerCase()!==x.app.toLowerCase()&&x.pkg!=='se.sr.android'&&!/^(nyheter|just nu|breaking news)$/i.test(x.title))node(a,'h3',x.title)
   node(a,'p',x.body||x.title)
+  if(x.uploaded)node(a,'small','Server '+clock.format(x.uploaded))
   const group=x.group.filter(y=>y.t<=+$('seek').value)
   const n=new Set(group.map(y=>y.pkg)).size
   if(group.length===1)a.className=''
@@ -232,7 +233,7 @@ $('play').onclick=()=>{
   },250)
 }
 seek.oninput=()=>{pause();draw()}
-$('finish').onclick=()=>{pause();seek.value=seek.max;draw()}
+$('finish').onclick=()=>{pause();seek.value=seek.max;refreshLive();draw()}
 function showView(){
   pause()
   Array.from($('tabs').children).forEach((b,i)=>b.classList.toggle('on',i===view))
@@ -309,9 +310,120 @@ function render(){
     bar.onclick=()=>$('summary').textContent=bar.title
   })
 }
+const endpoint='https://pushcollector-api.wackner.workers.dev/api/pushes'
+let session=null,live=[],pending=false
+const liveButton=$('liveButton'),statusLine=$('liveStatus')
+function disconnect(message=''){
+  if(session){
+    session.abort.abort()
+    clearTimeout(session.timeout)
+  }
+  session=null
+  live=[];pending=false
+  $('modal').close()
+  $('content').replaceChildren()
+  liveButton.textContent='Anslut live'
+  statusLine.textContent=message
+  if(source.selectedIndex===4)source.selectedIndex=0
+  update()
+}
+function connect(){
+  if(session){disconnect();return}
+  const box=modal('Anslut live')
+  node(box,'p','Ange läsnyckeln PC_READ. Den skickas till pushcollector-api.wackner.workers.dev och hålls bara i minnet tills du kopplar från eller laddar om sidan.')
+  node(box,'p','Visar de 100 senast uppladdade pusharna och nya poster var tionde sekund. Välj Kombinerat för att också se arkiven.')
+  const form=node(box,'form','')
+  const input=node(form,'input','')
+  input.type='password';input.autocomplete='off';input.placeholder='PC_READ';input.required=true
+  node(form,'button','Anslut')
+  input.focus()
+  form.onsubmit=e=>{
+    e.preventDefault()
+    const key=input.value.trim()
+    input.value=''
+    if(!/^[!-~]{20,}$/.test(key)){
+      statusLine.textContent='Kontrollera läsnyckeln. Minst 20 synliga ASCII-tecken krävs.'
+      $('modal').close();return
+    }
+    $('modal').close()
+    session={key,after:null,abort:new AbortController()}
+    liveButton.textContent='Koppla från'
+    statusLine.textContent='Ansluter…'
+    source.selectedIndex=4;view=0;update();reset()
+    poll(session)
+  }
+}
+function refreshLive(){
+  if(!pending||timer||$('modal').open||seek.value!==seek.max)return
+  pending=false
+  const positions=Array.from(document.querySelectorAll('.stack'),s=>{
+    if(!s.scrollTop)return null
+    const a=Array.from(s.querySelectorAll('article')).find(a=>a.offsetTop+a.offsetHeight>s.scrollTop)
+    return a&&[a.dataset.push,s.scrollTop-a.offsetTop]
+  })
+  update()
+  document.querySelectorAll('.stack').forEach((stack,i)=>{
+    const pos=positions[i]
+    if(!pos)return
+    const a=Array.from(stack.querySelectorAll('article')).find(a=>a.dataset.push===pos[0])
+    if(a){stack.scrollTop=a.offsetTop+pos[1];stack.auto=stack.scrollTop}
+  })
+}
+async function poll(s){
+  if(session!==s||s.busy||document.hidden)return
+  clearTimeout(s.timeout)
+  s.busy=true
+  let wait=10000
+  const controller=new AbortController()
+  const abort=()=>controller.abort()
+  const timeout=setTimeout(abort,15000)
+  s.abort.signal.addEventListener('abort',abort)
+  try {
+    const response=await fetch(endpoint+(s.after===null?'':'?after='+s.after),{
+      headers:{Authorization:'Bearer '+s.key},cache:'no-store',credentials:'omit',
+      redirect:'error',referrerPolicy:'no-referrer',signal:controller.signal
+    })
+    if(session!==s)return
+    if(response.status===401){disconnect('Läsnyckeln nekades. Kontrollera PC_READ och anslut igen.');return}
+    if(!response.ok)throw Error()
+    const {rows,after}=await response.json()
+    if(session!==s)return
+    if(!Array.isArray(rows)||!Number.isSafeInteger(after)||after<(s.after??0))throw Error()
+    if(rows.length){
+      const names=new Map([...shared,...local].map(x=>[x.pkg,x.app]))
+      const incoming=rows.map(x=>({
+        id:x.id,t:x.received,pkg:x.package,app:x.app||names.get(x.package)||x.package,
+        title:x.title||'',body:x.body||'',observed:x.observed,saved:x.saved,
+        recovered:x.recovered===1,uploaded:x.server_received
+      }))
+      live=merge(live,incoming)
+      pending=true
+    }
+    if(s.after!==null&&rows.length===100)wait=500
+    s.after=after
+    if([0,4].includes(source.selectedIndex))refreshLive()
+    statusLine.textContent='● Live · '+live.length+' pushar · kontrollerat '+clock.format(Date.now())+(pending&&[0,4].includes(source.selectedIndex)?' · nya poster väntar på Senaste':'')
+  }catch{
+    if(session===s)statusLine.textContent='Ingen kontakt med liveflödet. Försöker igen om 10 sekunder.'
+  }finally{
+    clearTimeout(timeout)
+    s.abort.signal.removeEventListener('abort',abort)
+    s.busy=false
+    if(session===s&&!document.hidden)s.timeout=setTimeout(()=>poll(s),wait)
+  }
+}
+liveButton.onclick=connect
+document.addEventListener('visibilitychange',()=>{
+  if(!session)return
+  if(document.hidden)clearTimeout(session.timeout)
+  else poll(session)
+})
+window.addEventListener('pagehide',()=>{if(session)disconnect()})
+
 function update(){
-  const merged=merge(shared,local)
-  all=[merged,shared,local,demo][source.selectedIndex]
+  const selectedApp=medium.value
+  const merged=merge(merge(live,shared),local)
+  all=[merged,shared,local,demo,live][source.selectedIndex]
   cluster()
   const minutes=new Map()
   bursts.clear()
@@ -320,9 +432,10 @@ function update(){
     if(!minutes.has(key))minutes.set(key,new Set())
     if(minutes.get(key).add(x.pkg).size>=5)bursts.add(key)
   }
-  $('counts').textContent='Gemensamt '+shared.length+'   ·   Lokalt '+local.length+'   ·   Överlapp '+(shared.length+local.length-merged.length)+'   ·   Unika '+merged.length
+  $('counts').textContent='Live '+live.length+' · Gemensamt '+shared.length+'   ·   Lokalt '+local.length+'   ·   Överlapp '+(live.length+shared.length+local.length-merged.length)+'   ·   Unika '+merged.length
   medium.replaceChildren(new Option('Alla medier',''))
   for(const [pkg,name] of new Map(all.map(x=>[x.pkg,x.app])))medium.add(new Option(name,pkg))
+  if([...medium.options].some(o=>o.value===selectedApp))medium.value=selectedApp
   render()
 }
 $('quality').onchange=render
@@ -355,7 +468,10 @@ async function ingest(files){
   }catch(e){$('notice').textContent='Importen avbröts. '+e.message}
 }
 $('more').onclick=showMore
-source.onchange=()=>{update();reset()}
+source.onchange=()=>{
+  if(source.selectedIndex===4&&!session){source.selectedIndex=0;update();connect();return}
+  update();reset()
+}
 for(const id of ['query','from','to','medium'])$(id).oninput=render
 $('reset').onclick=reset
 $('import').onclick=()=>$('files').click()

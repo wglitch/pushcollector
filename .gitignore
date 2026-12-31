@@ -10,7 +10,8 @@ local.properties
 __pycache__/
 site/
 *.csv
-!shared/*.csv
+/shared/
+/archive.json
 
 *.apk
 *.idsig

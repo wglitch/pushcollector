@@ -18,7 +18,7 @@ time,.line span{margin-left:auto;font-variant-numeric:tabular-nums}#apps button{
 @media(max-width:780px){#layout{display:flex;flex-direction:column}aside{width:100%}#apps{max-height:210px;overflow:auto}}
 </style><link rel="stylesheet" href="deck.css">
 <header><strong><svg width="32" height="32"><rect width="32" height="32" rx="9" fill="#aff487"/><path stroke="#10200c" fill="none" stroke-width="2.5" d="M5 17h5l4-10 4 18 4-11 2 3h3"/></svg>PushCollector</strong><div id="tabs"><button>Flöde</button><button>Händelser</button><button>Statistik</button><button>Arkiv</button><button>Datakällor</button></div>
-<select id="source" aria-label="Datakälla"><option>Kombinerat</option><option>Gemensamt arkiv</option><option>Lokalt arkiv</option><option>Demo · fiktivt</option><option>Live</option></select>
+<select id="source" aria-label="Datakälla"><option>Kombinerat</option><option selected>Demo · fiktivt</option><option>Lokalt arkiv</option><option>Live</option></select>
 <button id="liveButton">Anslut live</button><input type="file" id="files" accept=".csv" multiple hidden><button id="import">Importera CSV</button></header>
 <small style="color:#aff487" id="liveStatus"></small><p role="status" id="notice"></p><p id="errors" role="alert"></p>
 <div id="filters"><nav><input type="search" placeholder="Sök text eller medium" id="query"><select id="medium" aria-label="Medium"></select>
@@ -28,7 +28,7 @@ time,.line span{margin-left:auto;font-variant-numeric:tabular-nums}#apps button{
 <p>Alla tider visas i Stockholmstid. Androids tid kan ändras när notisen uppdateras. Återläst betyder att posten hittades vid en senare kontroll. Väntan avser tiden från Androids notistid till att lyssnaren såg en vanlig push. Många samtidigt betyder minst fem appar under samma minut. Både en stor nyhet och fördröjd leverans kan ge sådana toppar. Äldre CSV-filer saknar uppgifter om återläsning och väntan.</p></details>
 </div>
 <section id="sources" hidden><div id="counts"></div><div id="zone">Släpp CSV-filer här. Importen stannar i den här webbläsaren. Lokala poster har företräde vid samma ID.</div>
-<details><summary>Hantera arkiv</summary><p>Delade filer i repots shared-mapp blir offentliga. Kontrollera innehållet först.</p><button id="clear">Rensa lokalt arkiv</button></details><a href="demo.html">Originaldemo med simulerade pushar</a></section>
+<details><summary>Hantera arkiv</summary><p>Importera CSV lokalt. Lägg aldrig notisdata på GitHub.</p><button id="clear">Rensa lokalt arkiv</button></details><a href="demo.html">Originaldemo med simulerade pushar</a></section>
 <section id="stream">
 <div class="line" id="toolbar"><button id="play">▷ Spela upp</button><select id="speed" aria-label="Hastighet"><option>1</option><option>10</option><option selected>60</option><option>600</option></select><input id="seek" type="range" aria-label="Historisk tid"><output id="moment"></output><button id="finish">Senaste</button><label><input id="sync" type="checkbox"> Synka scroll</label><button id="guide">Färger</button><button id="add">＋ Kolumn</button></div>
 <div id="board"></div></section>

@@ -43,3 +43,12 @@ for(const [value,reason] of [[undefined,'saknas'],['kort','för kort'],[env.PC_W
   assert.equal((await blocked.json()).error,'Configuration error')
 }
 console.log('OK')
+await call('/api/test',env.PC_READ,401,{})
+assert.equal((await call('/api/test',env.PC_WRITE,200,{})).status,'OK')
+assert.equal((await call(path,env.PC_READ,200)).rows.length,1)
+const group=Array.from({length:20},()=>({...d,id:crypto.randomUUID()}))
+await call('/api/batch',env.PC_READ,401,group)
+await call('/api/batch',env.PC_WRITE,400,[...group,d])
+for(let i=0;i<2;i++)assert.deepEqual((await call('/api/batch',env.PC_WRITE,201,group)).accepted,group.map(x=>x.id))
+assert.deepEqual((await call('/api/batch',env.PC_WRITE,201,[{},d,{...d,title:'other'}])).accepted,[d.id])
+assert.equal((await call(path,env.PC_READ,200)).rows.length,21)

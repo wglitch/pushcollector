@@ -1,4 +1,6 @@
-# PushCollector Mobil 0.6
+# PushCollector Mobil 0.7
+
+Exportera hela arkivet före uppdatering. Testa anslutning kontrollerar PC_WRITE och databasåtkomst i Cloudflare utan att skicka notiser. Spara och synka skickar även äldre köade poster. Nya notiser samlas normalt i tio sekunder och skickas i grupper om högst 20. Endast bekräftade id:n markeras som skickade. Avvisade poster stannar i kön. Äldre servrar utan /api/batch kan ta emot en post i taget och saknar anslutningstest.
 
 Uppdatera via Hämta senaste version i Mobil. Behåll appen installerad. Exportera hela arkivet före första rensningen.
 
@@ -31,9 +33,8 @@ Behåll applicationId se.pushcollector.mobile. Höj versionCode och versionName.
 
 1. Välj Exportera CSV och tidsintervall. Idag följer mobilens tidszon. Urvalet avser lokal insamlingstid. Hel och löpande export flyttar startpunkten för nästa löpande export efter sparning. Gränsposter kan återkomma och rensas per ID. Testnotiser ingår aldrig. Exportera regelbundet. Vid serversynk kan skickade poster gallras efter sju dagar.
 2. Öppna [webbarkivet](https://wglitch.github.io/pushcollector/) när Pages är aktivt. Importera en eller flera filer. De sparas i IndexedDB i aktuell webbläsarprofil. Behåll egna säkerhetskopior. Senast importerad post med samma ID vinner lokalt. Kombinerat prioriterar lokala poster framför gemensamma. Olika telefoner kan skapa olika ID för samma nyhet.
-3. För delning, granska rättigheter och innehåll först. **CSV i shared/ blir offentlig och ligger kvar i Git-historiken.** Använd Add file → Upload files i shared/ på main. Varje push bygger om sidan. Vid överlappande gemensamma filer vinner sista raden i alfabetisk filordning. Använd datum i filnamn. Importera CSV på själva webbsidan skickar inget till GitHub. Notera att GitHub Pages-projekt på samma värd delar webbläsarlagring. Använd en separat betrodd domän för känsligt material.
-
-Aktivera Settings → Pages → Source → GitHub Actions och starta vid behov Actions → Webbarkiv → Run workflow. Bygget validerar CSV och genererar site/archive.json och site/manifest.json. Lokalt eller på intern server kör du Node 22+ med `node build.mjs` och testar med `python3 -m http.server 8000 --bind 127.0.0.1 -d site`. Endast site/ behöver publiceras. Inga npm-paket. Demo ligger separat i demo.html. Händelsegruppering finns endast i demon.
+3. Committa aldrig notisdata, CSV eller archive.json. Tidigare spårade filer är fortfarande offentliga även med .gitignore. GitHub Actions bygger bara gränssnittet och fiktiv demo. Använd Actions som Pages-källa, inte repots rot.
+4. Välj Anslut live med PC_READ för serverdata. Kryssa för äldre historik vid behov. Kombinerat visar live och lokala importer.
 
 CSV är kommaseparerad UTF-8 med kolumnerna id,received,package,app,title,body. Tiden är Unix-millisekunder. Riskabla kalkylbladsfält får en inledande apostrof som tas bort vid import. Undvik att redigera exporten i Excel.
 

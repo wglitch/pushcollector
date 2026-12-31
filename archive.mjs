@@ -3,7 +3,7 @@ const $=id=>document.getElementById(id)
 const source=$('source'),medium=$('medium'),zone=$('zone')
 const clock=new Intl.DateTimeFormat('sv-SE',{dateStyle:'short',timeStyle:'medium',timeZone:'Europe/Stockholm'})
 const date=x=>x.stamp??=clock.format(x.t)
-let db,local=[],shared=[],all=[],filtered=[],offset=0
+let db,local=[],all=[],filtered=[],offset=0
 function transaction(mode,action){
   return new Promise((resolve,reject)=>{
     const tx=db.transaction('rows',mode)
@@ -324,14 +324,17 @@ function disconnect(message=''){
   $('content').replaceChildren()
   liveButton.textContent='Anslut live'
   statusLine.textContent=message
-  if(source.selectedIndex===4)source.selectedIndex=0
+  if(source.selectedIndex===3)source.selectedIndex=1
   update()
 }
 function connect(){
   if(session){disconnect();return}
   const box=modal('Anslut live')
   node(box,'p','Ange läsnyckeln PC_READ. Den skickas till pushcollector-api.wackner.workers.dev och hålls bara i minnet tills du kopplar från eller laddar om sidan.')
-  node(box,'p','Visar de 100 senast uppladdade pusharna och nya poster var tionde sekund. Välj Kombinerat för att också se arkiven.')
+  node(box,'p','Visar de 100 senast uppladdade pusharna och nya poster var tionde sekund. Välj Kombinerat för att också se ditt lokala arkiv.')
+  const history=node(box,'label','Hämta även äldre serverhistorik ')
+  const full=node(history,'input','')
+  full.type='checkbox'
   const form=node(box,'form','')
   const input=node(form,'input','')
   input.type='password';input.autocomplete='off';input.placeholder='PC_READ';input.required=true
@@ -346,10 +349,10 @@ function connect(){
       $('modal').close();return
     }
     $('modal').close()
-    session={key,after:null,abort:new AbortController()}
+    session={key,after:full.checked?0:null,abort:new AbortController()}
     liveButton.textContent='Koppla från'
     statusLine.textContent='Ansluter…'
-    source.selectedIndex=4;view=0;update();reset()
+    source.selectedIndex=3;view=0;update();reset()
     poll(session)
   }
 }
@@ -390,7 +393,36 @@ async function poll(s){
     if(session!==s)return
     if(!Array.isArray(rows)||!Number.isSafeInteger(after)||after<(s.after??0))throw Error()
     if(rows.length){
-      const names=new Map([...shared,...local].map(x=>[x.pkg,x.app]))
+      const names=new Map([...Object.entries({
+  "se.svt.svti.android.nyhetsapp": "SVT Nyheter",
+  "se.dn": "Dagens Nyheter",
+  "se.promedia.NA": "NA",
+  "se.svd.start": "Svenska Dagbladet",
+  "com.agens.android.vgsnarvei": "VG",
+  "se.aftonbladet.start": "Aftonbladet",
+  "com.adeprimo.gp": "Göteborgs-Posten",
+  "no.db.app": "Dagbladet",
+  "se.cookiecrew.NWT": "Nya Wermlands-Tidningen",
+  "mobi.mobiletech.apps.android.sydsvenskan": "Sydsvenskan",
+  "com.mecom.Berlingske": "Berlingske",
+  "se.expressen.launcher": "Expressen",
+  "se.mittmedia.blackcap.op": "ÖP",
+  "se.gotamedia.MinBarometern": "Barometern",
+  "se.mittmedia.blackcap.jp": "Jönköpings-Posten",
+  "se.promedia.VLT": "VLT",
+  "se.gotamedia.MinBT": "Borås Tidning",
+  "com.mywidz.mwp.hb.app.di.android": "Dagens Industri",
+  "no.nrk.mobil.app": "NRK",
+  "com.bskyb.skynews.android": "Sky News",
+  "com.bloomberg.android.plus": "Bloomberg",
+  "com.washingtonpost.android": "Washington Post",
+  "dk.dr.drnyheder": "DR Nyheder",
+  "com.cnn.mobile.android.phone": "CNN",
+  "com.aljazeera.mobile": "Al Jazeera",
+  "com.thomsonreuters.reuters": "Reuters",
+  "bbc.mobile.news.ww": "BBC",
+  "se.sr.android": "Sveriges Radio"
+}),...local.map(x=>[x.pkg,x.app])])
       const incoming=rows.map(x=>({
         id:x.id,t:x.received,pkg:x.package,app:x.app||names.get(x.package)||x.package,
         title:x.title||'',body:x.body||'',observed:x.observed,saved:x.saved,
@@ -401,8 +433,8 @@ async function poll(s){
     }
     if(s.after!==null&&rows.length===100)wait=500
     s.after=after
-    if([0,4].includes(source.selectedIndex))refreshLive()
-    statusLine.textContent='● Live · '+live.length+' pushar · kontrollerat '+clock.format(Date.now())+(pending&&[0,4].includes(source.selectedIndex)?' · nya poster väntar på Senaste':'')
+    if([0,3].includes(source.selectedIndex))refreshLive()
+    statusLine.textContent='● Live · '+live.length+' pushar · kontrollerat '+clock.format(Date.now())+(pending&&[0,3].includes(source.selectedIndex)?' · nya poster väntar på Senaste':'')
   }catch{
     if(session===s)statusLine.textContent='Ingen kontakt med liveflödet. Försöker igen om 10 sekunder.'
   }finally{
@@ -422,8 +454,8 @@ window.addEventListener('pagehide',()=>{if(session)disconnect()})
 
 function update(){
   const selectedApp=medium.value
-  const merged=merge(merge(live,shared),local)
-  all=[merged,shared,local,demo,live][source.selectedIndex]
+  const merged=merge(live,local)
+  all=[merged,demo,local,live][source.selectedIndex]
   cluster()
   const minutes=new Map()
   bursts.clear()
@@ -432,7 +464,7 @@ function update(){
     if(!minutes.has(key))minutes.set(key,new Set())
     if(minutes.get(key).add(x.pkg).size>=5)bursts.add(key)
   }
-  $('counts').textContent='Live '+live.length+' · Gemensamt '+shared.length+'   ·   Lokalt '+local.length+'   ·   Överlapp '+(live.length+shared.length+local.length-merged.length)+'   ·   Unika '+merged.length
+  $('counts').textContent='Live '+live.length+'   ·   Lokalt '+local.length+'   ·   Överlapp '+(live.length+local.length-merged.length)+'   ·   Unika '+merged.length
   medium.replaceChildren(new Option('Alla medier',''))
   for(const [pkg,name] of new Map(all.map(x=>[x.pkg,x.app])))medium.add(new Option(name,pkg))
   if([...medium.options].some(o=>o.value===selectedApp))medium.value=selectedApp
@@ -469,7 +501,7 @@ async function ingest(files){
 }
 $('more').onclick=showMore
 source.onchange=()=>{
-  if(source.selectedIndex===4&&!session){source.selectedIndex=0;update();connect();return}
+  if(source.selectedIndex===3&&!session){source.selectedIndex=1;update();connect();return}
   update();reset()
 }
 for(const id of ['query','from','to','medium'])$(id).oninput=render
@@ -496,9 +528,5 @@ try{
   local=merge([],await transaction('readonly',s=>s.getAll()))
   $('import').disabled=$('clear').disabled=false
 }catch{$('errors').textContent='Lokal lagring är spärrad. '}
-try{
-  const response=await fetch('archive.json',{cache:'no-cache'})
-  if(!response.ok)throw Error()
-  shared=merge([],await response.json())
-}catch{$('errors').textContent+='Det gemensamma arkivet kunde inte hämtas.'}
+source.selectedIndex=1
 update()

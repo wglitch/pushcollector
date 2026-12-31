@@ -41,10 +41,16 @@ export default {
         await env.DB.prepare('SELECT seq FROM pushes LIMIT 1').first()
         return reply({status:'OK',database:'OK'})
       }
-      if (url.pathname!=='/api/pushes') return error('Not found',404)
+      const batch=url.pathname==='/api/batch'
+      const test=url.pathname==='/api/test'
+      if (url.pathname!=='/api/pushes' && !(method==='POST' && (batch||test))) return error('Not found',404)
       if (!['GET','POST'].includes(method)) return error('Method not allowed',405)
       const key = method==='GET' ? env.PC_READ : env.PC_WRITE
       if (request.headers.get('Authorization')!=='Bearer '+key) return error('Unauthorized',401)
+      if(test) {
+        await env.DB.prepare('SELECT seq FROM pushes LIMIT 1').first()
+        return reply({status:'OK'})
+      }
       if (method==='GET') {
         const after=url.searchParams.get('after')
         if (after!==null && (!/^\d+$/.test(after)||!Number.isSafeInteger(Number(after))))
@@ -58,26 +64,39 @@ export default {
       }
       if (!request.headers.get('Content-Type')?.toLowerCase().startsWith('application/json'))
         return error('Expected JSON',415)
-      if (Number(request.headers.get('Content-Length'))>131072) return error('Too large',413)
+      if (Number(request.headers.get('Content-Length'))>(batch?1200000:131072)) return error('Too large',413)
       const text=await request.text()
-      if (text.length>131072) return error('Too large',413)
+      if (text.length>(batch?1200000:131072)) return error('Too large',413)
       let d
       try { d=JSON.parse(text) } catch { return error('Invalid JSON',400) }
-      if (!d || !string(d.id,36) || !/^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i.test(d.id) ||
-          !string(d.package,255) || !/^[a-zA-Z0-9_.]+$/.test(d.package) ||
-          !string(d.title,1000)||!string(d.body,8000)||!timestamp(d.received) ||
-          ![d.observed,d.saved].every(v=>v==null||timestamp(v)) ||
-          ![null,undefined,0,1,false,true].includes(d.recovered) ||
-          !string(d.app??'',255)||!string(d.device??'',128)) return error('Invalid push',400)
-      const insert=env.DB.prepare(
-        'INSERT INTO pushes(id,package,app,title,body,received,observed,saved,recovered,device,server_received) VALUES(?,?,?,?,?,?,?,?,?,?,?) ON CONFLICT(id) DO NOTHING'
-      ).bind(d.id,d.package,d.app??null,d.title,d.body,d.received,d.observed??null,d.saved??null,
-             d.recovered==null?null:Number(d.recovered),d.device??null,Date.now())
-      const select=env.DB.prepare('SELECT package,title,body,received FROM pushes WHERE id=?').bind(d.id)
-      const [,check]=await env.DB.batch([insert,select])
-      const row=check.results[0]
-      if (!row || ['package','title','body','received'].some(k=>row[k]!==d[k]))
-        return error('Conflicting push ID',409)
+      const items=batch?d:[d]
+      if (!Array.isArray(items)||!items.length||items.length>20) return error('Invalid batch',400)
+      const valid=[], statements=[]
+      for (const d of items) {
+        if (!d || !string(d.id,36) || !/^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i.test(d.id) ||
+            !string(d.package,255) || !/^[a-zA-Z0-9_.]+$/.test(d.package) ||
+            !string(d.title,1000)||!string(d.body,8000)||!timestamp(d.received) ||
+            ![d.observed,d.saved].every(v=>v==null||timestamp(v)) ||
+            ![null,undefined,0,1,false,true].includes(d.recovered) ||
+            !string(d.app??'',255)||!string(d.device??'',128)) {
+            if (!batch) return error('Invalid push',400)
+            continue
+          }
+        const insert=env.DB.prepare(
+          'INSERT INTO pushes(id,package,app,title,body,received,observed,saved,recovered,device,server_received) VALUES(?,?,?,?,?,?,?,?,?,?,?) ON CONFLICT(id) DO NOTHING'
+        ).bind(d.id,d.package,d.app??null,d.title,d.body,d.received,d.observed??null,d.saved??null,
+               d.recovered==null?null:Number(d.recovered),d.device??null,Date.now())
+        const select=env.DB.prepare('SELECT package,title,body,received FROM pushes WHERE id=?').bind(d.id)
+        valid.push(d)
+        statements.push(insert,select)
+      }
+      const results=statements.length?await env.DB.batch(statements):[]
+      const accepted=valid.filter((item,i)=>{
+        const row=results[2*i+1].results[0]
+        return row && ['package','title','body','received'].every(k=>row[k]===item[k])
+      }).map(item=>item.id)
+      if(batch) return reply({accepted},201)
+      if(!accepted.length) return error('Conflicting push ID',409)
       return reply({id:d.id},201)
     } catch {
       return error('Check D1 binding and pushes table',503)

@@ -1,0 +1,14 @@
+{
+  "name": "pushcollector-api",
+  "main": "cloudflare/worker.mjs",
+  "compatibility_date": "2025-09-01",
+  "workers_dev": true,
+  "keep_vars": true,
+  "d1_databases": [
+    {
+      "binding": "DB",
+      "database_name": "pushcollector-db",
+      "database_id": "cda7a6ea-2e08-48fe-940e-17f9d4c0d188"
+    }
+  ]
+}

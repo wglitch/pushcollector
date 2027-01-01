@@ -143,6 +143,22 @@ private fun Context.sync(progress:(String)->Unit={},done: () -> Unit = {}) {
         } finally { done() }
     }
 }
+// Run independently of the notification queue, including on quiet news days.
+private fun Context.heartbeat() {
+    val c=applicationContext
+    network.execute {
+        val settings=c.config.all
+        val url=settings["url"] as? String ?: return@execute
+        val token=settings["token"] as? String ?: return@execute
+        if(url.isBlank() || token.isBlank()) return@execute
+        try {
+            post(url,token,"heartbeat",JSONObject().put("connected",Health.online).toString())
+            c.config.edit().putString("heartbeat",Health.time()).apply()
+        } catch(e:Exception) {
+            if(e !is HttpFailure || e.code!=404) Health.record(c,"Livstecken · "+problem(e))
+        }
+    }
+}
 class Retry: JobService() {
     override fun onStartJob(p: JobParameters): Boolean {
         config.edit().putString("check",Health.time()).apply()
@@ -150,6 +166,7 @@ class Retry: JobService() {
             Health.record(this,"Kontroll · saknar anslutning")
             Health.reconnect(this)
         }
+        heartbeat()
         sync { jobFinished(p,false) }
         return true
     }
@@ -181,6 +198,7 @@ class Listener: NotificationListenerService() {
         Health.online=true
         Health.record(this,"Ansluten")
         current=this
+        heartbeat()
         timer.removeCallbacks(autoCheck)
         timer.postDelayed(autoCheck,60000)
         scan()
@@ -190,6 +208,7 @@ class Listener: NotificationListenerService() {
         timer.removeCallbacks(autoCheck)
         current=null
         Health.online=false
+        heartbeat()
         Health.record(this,"Frånkopplad")
         Health.reconnect(this)
     }
@@ -198,6 +217,7 @@ class Listener: NotificationListenerService() {
         timer.removeCallbacks(autoCheck)
         current=null
         Health.online=false
+        heartbeat()
         cleaner.shutdown()
         super.onDestroy()
     }
@@ -265,7 +285,9 @@ class Listener: NotificationListenerService() {
     private val cleaning=java.util.concurrent.atomic.AtomicBoolean()
     private val timer=android.os.Handler(android.os.Looper.getMainLooper())
     private val autoCheck=object:Runnable {
+        private var ticks=0
         override fun run() {
+            if(++ticks%2==0 && current==this@Listener) heartbeat()
             if(current!=this@Listener) return
             clean(false)
             timer.postDelayed(this,60000)
@@ -581,6 +603,7 @@ class Main: Activity() {
         label("Lämna tomt för lokal insamling. Vid anslutning skickas även tidigare köade pushar.")
         val url=EditText(this).apply { hint="https://server"; setText(config.getString("url","")); box.addView(this) }
         val key=EditText(this).apply { hint="Skrivnyckel"; inputType=129; setText(config.getString("token","")); box.addView(this) }
+        label("Senast bekräftade livstecken · "+config.getString("heartbeat","saknas"))
         val result=label(config.getString("status","").orEmpty())
         fun submit(test:Boolean) {
             val address=url.text.toString().trim().trimEnd('/')
@@ -610,6 +633,7 @@ class Main: Activity() {
                 .putString("status",message).apply()
             result.text=message
             refresh()
+            if(address.isNotEmpty()) heartbeat()
             if(address.isNotEmpty()) sync({ msg -> runOnUiThread { result.text=msg } }) { runOnUiThread { refresh() } }
         }
         button("Testa anslutning") { submit(true) }

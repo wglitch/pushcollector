@@ -1,4 +1,4 @@
-# PushCollector Mobil 0.8
+# PushCollector Mobil 0.8.1
 
 Exportera hela arkivet före uppdatering. Testa anslutning kontrollerar PC_WRITE och databasåtkomst i Cloudflare utan att skicka notiser. Spara och synka skickar även äldre köade poster. Nya notiser samlas normalt i tio sekunder och skickas i grupper om högst 20. Endast bekräftade id:n markeras som skickade. Avvisade poster stannar i kön. Äldre servrar utan /api/batch kan ta emot en post i taget och saknar anslutningstest.
 
@@ -98,4 +98,4 @@ Stoppa tjänsten vid flytt, kopiera hela PC_DATA säkert och starta samma kod me
 
 Filter öppnar urvalet. Info visar händelser, statistik, arkiv och anslutning. Under Inställningar finns historisk uppspelning, CSV-import, kolumner och lokala regionval per app. Helskärm visas i webbläsare med stöd för funktionen. Notistiden styr färgen under de första tre minuterna. Grupperingen är en uppskattning.
 
-Mobil 0.8 skickar lyssnarstatus vid anslutning, frånkoppling och normalt varannan minut. Cloudflare sparar bara senaste status för en telefon i collector_health, som skapas automatiskt. Efter fem minuter utan livstecken visas en varning. Androids viloläge kan försena signalen. Ett livstecken garanterar inte att varje nyhetsapp levererar notiser. Äldre appar och den fristående Python-servern saknar stöd för livstecken.
+Mobil 0.8 skickar lyssnarstatus vid anslutning, frånkoppling och normalt varannan minut. Cloudflare sparar bara senaste status för en telefon i collector_health, som skapas automatiskt. Efter fem minuter utan vare sig ny uppladdning eller livstecken visas en varning. En uttrycklig frånkoppling visas även vid uppladdningar. Info visar serverns tider för båda signalerna. Mobil 0.8.1 uppdaterar motsvarande bekräftelsetider på skärmen. Androids viloläge kan försena signalen. Ett livstecken garanterar inte att varje nyhetsapp levererar notiser. Äldre appar och den fristående Python-servern saknar stöd för livstecken.

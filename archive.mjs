@@ -406,12 +406,13 @@ async function poll(s){
     if(session!==s)return
     if(response.status===401){disconnect('Läsnyckeln nekades. Kontrollera PC_READ och anslut igen.');return}
     if(!response.ok)throw Error()
-    const {rows,after,phone,now}=await response.json()
+    const {rows,after,phone,now,lastUpload}=await response.json()
     if(session!==s)return
     if(!Array.isArray(rows)||!Number.isSafeInteger(after)||after<(s.after??0))throw Error()
     s.checked=Date.now()
     s.offset=Number.isFinite(now)?now-s.checked:0
     s.phone=phone
+    s.upload=lastUpload??Math.max(s.upload||0,...rows.map(x=>x.server_received||0))
     s.failed=false
     if(rows.length){
       const names=new Map([...Object.entries({
@@ -566,17 +567,20 @@ function mark(a,now){
 }
 function monitor(){
   const s=session, now=Date.now(), phone=s?.phone
-  const age=phone?Math.max(0,now+s.offset-phone.seen):0
+  const contact=Math.max(s?.upload||0,phone?.seen||0)
+  const age=contact?Math.max(0,now+s.offset-contact):0
   const mode=['Kombinerat','Demo','Lokalt','Live'][source.selectedIndex]
   const checked=s?.checked?' · Kontrollerat '+clock.format(s.checked).slice(11):''
   const latest=all[0]?' · Senaste push '+date(all[0]).slice(11):''
   const text=mode+latest+checked+(seek.value!==seek.max?' · Historisk vy':'')
   if($('monitor').textContent!==text)$('monitor').textContent=text
-  $('health').textContent=phone?'Telefon · '+clock.format(phone.seen)+' · '+(phone.connected?'Lyssnare ansluten':'Frånkopplad'):'Inget livstecken från telefonen ännu'
+  const upload=s?.upload?clock.format(s.upload):'saknas'
+  const beat=phone?clock.format(phone.seen)+' · '+(phone.connected?'Lyssnare ansluten vid kontrollen':'Frånkopplad'):'saknas'
+  $('health').textContent='Senaste uppladdning · '+upload+' · Separat livstecken · '+beat
   const warning=!s?'':s.failed||(s.checked&&now-s.checked>35000)?'Ingen kontakt med servern':
-    !s.checked?'':!phone?'Väntar på livstecken från Mobil 0.8':
-    !phone.connected?'Telefonens notislyssnare är frånkopplad':
-    age>=300000?'Telefonen har inte hörts av på '+Math.floor(age/60000)+' minuter':''
+    !s.checked?'':!contact?'Väntar på kontakt med telefonen':
+    phone&&!phone.connected?'Telefonens notislyssnare är frånkopplad':
+    age>=300000?'Varken uppladdning eller livstecken på '+Math.floor(age/60000)+' minuter':''
   const alarm=$('alarm')
   if(alarm.textContent!==warning){alarm.textContent=warning;alarm.hidden=!warning;fit()}
   $('monitor').classList.toggle('online',!!s?.checked&&!warning&&[0,3].includes(source.selectedIndex))

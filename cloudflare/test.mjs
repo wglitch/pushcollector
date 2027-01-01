@@ -22,6 +22,7 @@ async function call(path,key,status,d){
 const path='/api/pushes'
 const d={id:crypto.randomUUID(),package:'se.example',title:'Ö',body:'Åäö',received:Date.now()}
 await call('/',null,200)
+assert.equal((await call(path,env.PC_READ,200)).lastUpload,null)
 await call(path,env.PC_READ,401,d)
 await call(path,env.PC_WRITE,401)
 await call(path,env.PC_WRITE,400,{})
@@ -61,4 +62,12 @@ for(const connected of [true,false,true]){
   assert.ok(result.phone.seen<=result.now)
   assert.equal(result.rows.length,21)
 }
+const historical={...d,id:crypto.randomUUID(),received:1}
+const before=Date.now()
+await call(path,env.PC_WRITE,201,historical)
+const check=await call(path+'?after=999999',env.PC_READ,200)
+assert.equal(check.rows.length,0)
+assert.ok(check.lastUpload>=before && check.lastUpload<=check.now)
+await call(path,env.PC_WRITE,409,{...historical,title:'conflict'})
+assert.equal((await call(path,env.PC_READ,200)).lastUpload,check.lastUpload)
 console.log('OK')

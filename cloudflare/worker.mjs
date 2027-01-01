@@ -77,7 +77,9 @@ export default {
         } catch(e) {
           if(!String(e).includes('no such table')) throw e
         }
-        return reply({phone,now:Date.now(),rows:results,after:results.at(-1)?.seq??Number(after)})
+        // Independent of the page cursor, including while loading old history.
+        const last=await env.DB.prepare('SELECT server_received FROM pushes ORDER BY seq DESC LIMIT 1').first()
+        return reply({phone,lastUpload:last?.server_received??null,now:Date.now(),rows:results,after:results.at(-1)?.seq??Number(after)})
       }
       if (!request.headers.get('Content-Type')?.toLowerCase().startsWith('application/json'))
         return error('Expected JSON',415)

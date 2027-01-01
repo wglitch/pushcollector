@@ -11,7 +11,7 @@ android {
         minSdk 26
         targetSdk 35
         applicationId 'se.pushcollector.mobile'
-        versionCode 8
-        versionName '0.8'
+        versionCode 9
+        versionName '0.8.1'
     }
 }

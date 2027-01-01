@@ -130,6 +130,7 @@ private fun Context.sync(progress:(String)->Unit={},done: () -> Unit = {}) {
                         db.setTransactionSuccessful()
                     } finally { db.endTransaction() }
                     sent+=ids.size
+                    if(ids.isNotEmpty()) c.config.edit().putString("lastUpload",Health.time()).apply()
                     cursor=rows.last()
                     report("Synkar · $sent bekräftade · $skipped avvisade")
                 }
@@ -530,6 +531,8 @@ class Main: Activity() {
                 info.text = "Aktiva vid kontroll: "+config.getInt("activeCount",-1).let { if(it<0) "–" else it.toString() }+
                     "\nAutomatiska rensningsbegäranden: "+config.getInt("cleanTotal",0)+"\n"+
                     config.getString("lastClean","")+"\n"+config.getString("scan","")+"\nSenaste bakgrundskontroll: "+config.getString("check","–")+"\nSenast sparad: "+config.getString("last","–")+"\nNotisåtkomst "+(if(enabled) "beviljad" else "saknas")+
+                    "\nSenast bekräftade uppladdning · "+config.getString("lastUpload","–")+
+                    "\nSenast bekräftade livstecken · "+config.getString("heartbeat","–")+
                     "\nLokalt: "+it.getInt(0)+"   I kö: "+it.getInt(1)+"\n"+config.getString("status","")
             }
         }
@@ -603,7 +606,6 @@ class Main: Activity() {
         label("Lämna tomt för lokal insamling. Vid anslutning skickas även tidigare köade pushar.")
         val url=EditText(this).apply { hint="https://server"; setText(config.getString("url","")); box.addView(this) }
         val key=EditText(this).apply { hint="Skrivnyckel"; inputType=129; setText(config.getString("token","")); box.addView(this) }
-        label("Senast bekräftade livstecken · "+config.getString("heartbeat","saknas"))
         val result=label(config.getString("status","").orEmpty())
         fun submit(test:Boolean) {
             val address=url.text.toString().trim().trimEnd('/')

@@ -1,0 +1,16 @@
+name: Publish signed Android 0.8
+on:
+  push:
+    branches: [publish/mobile-08]
+permissions:
+  contents: write
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+      - run: |
+          echo '6334714ac46071e2a41100d246e301a976c2153df17880682c2b1fab1448ba11  dist/PushCollector.apk' | sha256sum -c -
+          gh release create v0.8 dist/PushCollector.apk --target 13e9333f1147a57caaa7921ba8f453dbb7e1b216 --title 'PushCollector Mobil 0.8' --notes 'Uppdatera Mobil utan avinstallation. Livstecken till redaktionsläget.'
+        env:
+          GH_TOKEN: ${{ github.token }}

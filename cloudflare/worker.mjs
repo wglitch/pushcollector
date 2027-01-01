@@ -42,11 +42,22 @@ export default {
         return reply({status:'OK',database:'OK'})
       }
       const batch=url.pathname==='/api/batch'
+      const heartbeat=url.pathname==='/api/heartbeat'
       const test=url.pathname==='/api/test'
-      if (url.pathname!=='/api/pushes' && !(method==='POST' && (batch||test))) return error('Not found',404)
+      if (url.pathname!=='/api/pushes' && !(method==='POST' && (batch||test||heartbeat))) return error('Not found',404)
       if (!['GET','POST'].includes(method)) return error('Method not allowed',405)
       const key = method==='GET' ? env.PC_READ : env.PC_WRITE
       if (request.headers.get('Authorization')!=='Bearer '+key) return error('Unauthorized',401)
+      if(heartbeat) {
+        if(Number(request.headers.get('Content-Length'))>128) return error('Too large',413)
+        const data=await request.json().catch(()=>null)
+        if(typeof data?.connected!=='boolean') return error('Invalid heartbeat',400)
+        await env.DB.batch([
+          env.DB.prepare('CREATE TABLE IF NOT EXISTS collector_health (id INTEGER PRIMARY KEY, seen INTEGER, connected INTEGER)'),
+          env.DB.prepare('INSERT OR REPLACE INTO collector_health VALUES(1,?,?)').bind(Date.now(),Number(data.connected))
+        ])
+        return reply({status:'OK'})
+      }
       if(test) {
         await env.DB.prepare('SELECT seq FROM pushes LIMIT 1').first()
         return reply({status:'OK'})
@@ -60,7 +71,13 @@ export default {
           env.DB.prepare('SELECT * FROM pushes WHERE seq>? ORDER BY seq LIMIT 100').bind(Number(after))
         const {results}=await stmt.all()
         if (after===null) results.reverse()
-        return reply({rows:results,after:results.at(-1)?.seq??Number(after)})
+        let phone=null
+        try {
+          phone=await env.DB.prepare('SELECT seen,connected FROM collector_health WHERE id=1').first()
+        } catch(e) {
+          if(!String(e).includes('no such table')) throw e
+        }
+        return reply({phone,now:Date.now(),rows:results,after:results.at(-1)?.seq??Number(after)})
       }
       if (!request.headers.get('Content-Type')?.toLowerCase().startsWith('application/json'))
         return error('Expected JSON',415)

@@ -17,11 +17,15 @@ time,.line span{margin-left:auto;font-variant-numeric:tabular-nums}#apps button{
 #zone{border:1px dashed #465466;padding:13px;border-radius:10px;color:#aab8cb}#zone.active{border-color:#aff487}details{margin-top:18px}
 @media(max-width:780px){#layout{display:flex;flex-direction:column}aside{width:100%}#apps{max-height:210px;overflow:auto}}
 </style><link rel="stylesheet" href="deck.css">
-<header><strong><svg width="32" height="32"><rect width="32" height="32" rx="9" fill="#aff487"/><path stroke="#10200c" fill="none" stroke-width="2.5" d="M5 17h5l4-10 4 18 4-11 2 3h3"/></svg>PushCollector</strong><div id="tabs"><button>Flöde</button><button>Händelser</button><button>Statistik</button><button>Arkiv</button><button>Datakällor</button></div>
-<select id="source" aria-label="Datakälla"><option>Kombinerat</option><option selected>Demo · fiktivt</option><option>Lokalt arkiv</option><option>Live</option></select>
-<button id="liveButton">Anslut live</button><input type="file" id="files" accept=".csv" multiple hidden><button id="import">Importera CSV</button></header>
-<small style="color:#aff487" id="liveStatus"></small><p role="status" id="notice"></p><p id="errors" role="alert"></p>
-<div id="filters"><nav><input type="search" placeholder="Sök text eller medium" id="query"><select id="medium" aria-label="Medium"></select>
+<header><strong><svg width="32" height="32"><rect width="32" height="32" rx="9" fill="#aff487"/><path stroke="#10200c" fill="none" stroke-width="2.5" d="M5 17h5l4-10 4 18 4-11 2 3h3"/></svg>PushCollector</strong><div id="monitor"></div>
+<button id="liveButton">Anslut live</button><button id="filterBtn">Filter</button><button id="infoBtn">Info</button><button id="settingsBtn">Inställningar</button><button id="full">Helskärm</button></header>
+<div id="alarm" role="alert" hidden></div>
+<div id="info" hidden><div id="tabs"><button>Flöde</button><button>Händelser</button><button>Statistik</button><button>Arkiv</button><button>Datakällor</button></div>
+<div id="liveStatus"></div><div id="health"></div></div>
+<div id="settings" hidden><div class="line"><select id="source" aria-label="Datakälla"><option>Kombinerat</option><option selected>Demo · fiktivt</option><option>Lokalt arkiv</option><option>Live</option></select>
+<input type="file" id="files" accept=".csv" multiple hidden><button id="import">Importera CSV</button></div></div>
+<p role="status" id="notice"></p><p id="errors" role="alert"></p>
+<div id="filters" hidden><nav><input type="search" placeholder="Sök text eller medium" id="query"><select id="medium" aria-label="Medium"></select>
 <label>Från <input type="date" id="from"></label><label>Till <input type="date" id="to"></label><label>Kl. <input type="time" aria-label="Från klockan" id="start"> – <input type="time" aria-label="Till klockan" id="end"></label><button id="today">Idag</button><button id="latest">Senaste arkivdag</button><button id="reset">Återställ filter</button></nav>
 <div class="line"><select id="quality" aria-label="Tidsanalys"><option>Alla pushar</option><option>Återlästa</option><option>Väntan ≥ 60 s</option><option>Många samtidigt</option></select><select id="region" aria-label="Region"></select><small id="report"></small></div>
 <details><summary>Hur ska jag tolka tiderna?</summary>
@@ -30,7 +34,7 @@ time,.line span{margin-left:auto;font-variant-numeric:tabular-nums}#apps button{
 <section id="sources" hidden><div id="counts"></div><div id="zone">Släpp CSV-filer här. Importen stannar i den här webbläsaren. Lokala poster har företräde vid samma ID.</div>
 <details><summary>Hantera arkiv</summary><p>Importera CSV lokalt. Lägg aldrig notisdata på GitHub.</p><button id="clear">Rensa lokalt arkiv</button></details><a href="demo.html">Originaldemo med simulerade pushar</a></section>
 <section id="stream">
-<div class="line" id="toolbar"><button id="play">▷ Spela upp</button><select id="speed" aria-label="Hastighet"><option>1</option><option>10</option><option selected>60</option><option>600</option></select><input id="seek" type="range" aria-label="Historisk tid"><output id="moment"></output><button id="finish">Senaste</button><label><input id="sync" type="checkbox"> Synka scroll</label><button id="guide">Färger</button><button id="add">＋ Kolumn</button></div>
+<div class="line" id="toolbar" hidden><button id="play">▷ Spela upp</button><select id="speed" aria-label="Hastighet"><option>1</option><option>10</option><option selected>60</option><option>600</option></select><input id="seek" type="range" aria-label="Historisk tid"><output id="moment"></output><button id="finish">Senaste</button><label><input id="sync" type="checkbox"> Synka scroll</label><button id="guide">Färger</button><button id="add">＋ Kolumn</button></div>
 <div id="board"></div></section>
 <section id="events" hidden></section>
 <dialog id="modal"><button class="close" onclick="this.parentNode.close()">Stäng ×</button><div id="content"></div></dialog>

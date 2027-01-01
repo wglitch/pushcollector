@@ -34,3 +34,32 @@ dialog::backdrop{background:#03060acd}dialog label{display:block;margin:10px 0}d
 .lane h2{overflow-wrap:anywhere}
 #toolbar output{font-variant-numeric:tabular-nums}
 @media(min-width:781px){nav{gap:6px}#query{min-width:120px}}
+
+/* Redaktionsläge */
+header{gap:7px;border:0}
+header strong{margin:0 12px 0 0}
+#monitor{margin-right:auto;font-size:13px;font-variant-numeric:tabular-nums;color:#c3ceda}
+#monitor.online{color:#aff487}
+#monitor.online:before{content:'● ';font-size:11px}
+#info,#settings,#filters{background:#161f2b;border:1px solid #293749;padding:10px 14px;border-radius:10px;margin-bottom:10px}
+#filters nav{margin-top:0}
+#tabs{flex-wrap:wrap}
+#health,#liveStatus,#report{font-size:13px;color:#c1cedf}
+#alarm{margin-bottom:10px;background:#ffca66;color:#221708;font-size:18px;text-align:center;padding:9px;font-weight:bold;border-radius:7px}
+header [aria-expanded=true],#liveButton{color:#b4fa95;border-color:#516e50}
+#notice:empty,#errors:empty{display:none}
+.stack article{transition:background-color 1.4s ease,border-color 1s;color:#f6f7fa;background:#283444;border-color:#38485d}
+.stack article.follow{background:#1b222c;border-color:#272f39;color:#b8c2ce}
+.stack article[data-tone=hot]{background:#df1228;border-color:#ff5362;color:white}
+.stack article[data-tone=fresh]{background:#ac1628;border-color:#cf3242;color:white}
+.stack article[data-tone=warm]{background:#55232d;border-color:#773541;color:white}
+.stack article.follow[data-tone=hot]{background:#8c263c;border-color:#af3350;color:white}
+.stack article.follow[data-tone=fresh]{background:#682335;border-color:#903149;color:white}
+.stack article.follow[data-tone=warm]{background:#37222d;border-color:#55323e;color:#e3ced3}
+.stack article:not([data-tone=old]) :is(small,time){color:inherit}
+.stack article:hover{border-color:white}
+:fullscreen .stack p,:fullscreen .stack h3{font-size:clamp(16px,1.08vw,28px)}
+:fullscreen .stack :is(b,time){font-size:clamp(14px,.9vw,22px)}
+@media(max-width:980px){header strong{margin-right:auto}#monitor{order:6;width:100%}header{flex-wrap:wrap}}
+@media(max-width:600px){header strong{font-size:18px}header button{padding:6px 8px}#monitor{font-size:12px}.lane{flex-basis:94vw}#report{display:block}}
+@media(prefers-reduced-motion:reduce){.stack article{transition:none}}

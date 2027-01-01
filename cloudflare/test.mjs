@@ -5,8 +5,8 @@ const sql=new DatabaseSync(':memory:')
 sql.exec('CREATE TABLE pushes(seq INTEGER PRIMARY KEY AUTOINCREMENT,id TEXT NOT NULL UNIQUE,package TEXT NOT NULL,app TEXT,title TEXT,body TEXT,received INTEGER NOT NULL,observed INTEGER,saved INTEGER,recovered INTEGER DEFAULT 0,device TEXT,server_received INTEGER NOT NULL)')
 const DB={
   prepare(query){
-    const stmt=sql.prepare(query)
-    return {bind(...args){this.args=args;return this},first(){return stmt.get()},all(){return {results:stmt.all(...(this.args||[]))}}}
+    const stmt=()=>sql.prepare(query)
+    return {bind(...args){this.args=args;return this},first(){return stmt().get()},all(){return {results:stmt().all(...(this.args||[]))}}}
   },
   batch(stmts){return stmts.map(stmt=>stmt.all())}
 }
@@ -42,7 +42,6 @@ for(const [value,reason] of [[undefined,'saknas'],['kort','för kort'],[env.PC_W
   assert.equal(blocked.status,503)
   assert.equal((await blocked.json()).error,'Configuration error')
 }
-console.log('OK')
 await call('/api/test',env.PC_READ,401,{})
 assert.equal((await call('/api/test',env.PC_WRITE,200,{})).status,'OK')
 assert.equal((await call(path,env.PC_READ,200)).rows.length,1)
@@ -52,3 +51,14 @@ await call('/api/batch',env.PC_WRITE,400,[...group,d])
 for(let i=0;i<2;i++)assert.deepEqual((await call('/api/batch',env.PC_WRITE,201,group)).accepted,group.map(x=>x.id))
 assert.deepEqual((await call('/api/batch',env.PC_WRITE,201,[{},d,{...d,title:'other'}])).accepted,[d.id])
 assert.equal((await call(path,env.PC_READ,200)).rows.length,21)
+const beat='/api/heartbeat'
+await call(beat,env.PC_READ,401,{connected:true})
+await call(beat,env.PC_WRITE,400,{connected:1})
+for(const connected of [true,false,true]){
+  await call(beat,env.PC_WRITE,200,{connected})
+  const result=await call(path,env.PC_READ,200)
+  assert.equal(result.phone.connected,Number(connected))
+  assert.ok(result.phone.seen<=result.now)
+  assert.equal(result.rows.length,21)
+}
+console.log('OK')

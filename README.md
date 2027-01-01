@@ -1,4 +1,4 @@
-# PushCollector Mobil 0.7
+# PushCollector Mobil 0.8
 
 Exportera hela arkivet före uppdatering. Testa anslutning kontrollerar PC_WRITE och databasåtkomst i Cloudflare utan att skicka notiser. Spara och synka skickar även äldre köade poster. Nya notiser samlas normalt i tio sekunder och skickas i grupper om högst 20. Endast bekräftade id:n markeras som skickade. Avvisade poster stannar i kön. Äldre servrar utan /api/batch kan ta emot en post i taget och saknar anslutningstest.
 
@@ -93,3 +93,9 @@ Skicka Authorization med Bearer följt av rätt nyckel. POST /api/pushes tar JSO
 Mottagningstid kan skilja sig från utskickstid. Uppdaterade notiser kan skapa nya rader. Gruppsammanfattningar hoppas över. Synk försöks vid nya notiser och periodiskt när Android tillåter det. Vid fel på första posten väntar resten av kön. Skickade lokala poster äldre än sju dagar sedan insamling rensas vid nästa anslutna synk. Oskickade och serverlagrade poster saknar automatisk gallring.
 
 Stoppa tjänsten vid flytt, kopiera hela PC_DATA säkert och starta samma kod med rätt miljövariabler på nya servern. Uppdatera adress och nyckel i telefonen. Verifiera med en ny push. GitHub behövs bara för att hämta kod och eventuellt bygga APK.
+
+## Redaktionsläge i 0.8
+
+Filter öppnar urvalet. Info visar händelser, statistik, arkiv och anslutning. Under Inställningar finns historisk uppspelning, CSV-import, kolumner och lokala regionval per app. Helskärm visas i webbläsare med stöd för funktionen. Notistiden styr färgen under de första tre minuterna. Grupperingen är en uppskattning.
+
+Mobil 0.8 skickar lyssnarstatus vid anslutning, frånkoppling och normalt varannan minut. Cloudflare sparar bara senaste status för en telefon i collector_health, som skapas automatiskt. Efter fem minuter utan livstecken visas en varning. Androids viloläge kan försena signalen. Ett livstecken garanterar inte att varje nyhetsapp levererar notiser. Äldre appar och den fristående Python-servern saknar stöd för livstecken.

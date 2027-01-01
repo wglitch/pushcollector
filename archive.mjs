@@ -56,7 +56,15 @@ const countries=[
   ['NHK','CNA'],['News24','Daily Nation'],['O Globo','Clarín'],['ABC Australia','RNZ']
 ]
 const localSVT=new Set('Småland Örebro Sörmland Jönköping Västerbotten Västernorrland Öst Dalarna Norrbotten Stockholm Blekinge Väst Uppsala Gävleborg Halland Helsingborg Jämtland Skåne Södertälje Värmland Västmanland'.split(' '))
+function omni(x){
+  return /(^|[._-])omni(?:news|ekonomi)?([._-]|$)/i.test(x.pkg)||/^omni(?:$|[ .–-]|ekonomi)/i.test(x.app)
+}
+let overrides=new Map()
+try{overrides=new Map(JSON.parse(localStorage.pcRegions||'[]'))}catch{}
 function area(x){
+  if(overrides.has(x.pkg))return overrides.get(x.pkg)
+  if(omni(x)||/^(TV4 Nyheterna|TV4 Nyheter|DN|SvD|SR Play|Sveriges Radio Play|Omni Ekonomi)$/i.test(x.app))return 0
+  if(/^(HD|VK|UNT|Norran|Corren|NT|Smålandsposten|Hallandsposten|Dalarnas Tidningar|GP|Helsingborgs Dagblad|Västerbottens-Kuriren)$/i.test(x.app))return 1
   if(x.pkg==='se.svt.svti.android.nyhetsapp'&&localSVT.has(x.title.trim()))return 1
   if(x.pkg==='se.sr.android')return /^P4\b/i.test(x.title)?1:0
   const i=countries.findIndex(a=>a.includes(x.app))
@@ -113,7 +121,7 @@ function edit(i){
   node(box,'button','Grundkolumner').onclick=()=>{columns=defaults();persist()}
 }
 $('add').onclick=()=>edit(columns.length)
-$('guide').onclick=()=>node(modal('Ungefärliga textgrupper'),'p','Grönt visar första pushen i en grupp med flera poster. Enstaka pushar har neutral bakgrund. Ockra visar en möjlig ny uppgift med ändrad formulering. Grått visar liknande rapportering och mörkgrått en upprepning från samma app.\n\nMatchningen använder gemensamma ord inom 45 minuter. Den kan missa översättningar eller blanda ihop händelser. Demo har förvalda grupper. Tryck på ett kort för att kontrollera texterna. Tiderna gäller telefonen.')
+$('guide').onclick=()=>node(modal('Ungefärliga textgrupper'),'p','Nya händelser är klarröda i 15 sekunder, mörkröda upp till en minut och svagt röda i ytterligare två minuter. Uppföljningar är mer dämpade. Tiden räknas från Androids notistid.\n\nMatchningen använder gemensamma ord inom 45 minuter. Den kan missa översättningar eller blanda ihop händelser. Demo har förvalda grupper. Tryck på ett kort för att kontrollera texterna. Tiderna gäller telefonen.')
 const stop=new Set('efter under mellan eller just detta från säger inte enligt till med över finns that with news breaking just nu nyheter uppger ska har för som den det mot att the och'.split(' '))
 function cluster(){
   groups=[]
@@ -144,6 +152,7 @@ function inspect(rows){
   for(const x of rows){
     const a=node(box,'article','')
     node(a,'b',x.app+' · '+date(x))
+    if(x.uploaded)node(a,'small',' · Server '+clock.format(x.uploaded))
     node(a,'p',[x.title,x.body].filter(Boolean).join('\n'))
     node(a,'small','+'+Math.round((x.t-rows[0].t)/1000)+' s '+warnings(x))
   }
@@ -163,10 +172,11 @@ function card(parent,x){
   node(line,'time',date(x).slice(11)).title=date(x)
   if(x.title&&x.title.toLowerCase()!==x.app.toLowerCase()&&x.pkg!=='se.sr.android'&&!/^(nyheter|just nu|breaking news)$/i.test(x.title))node(a,'h3',x.title)
   node(a,'p',x.body||x.title)
-  if(x.uploaded)node(a,'small','Server '+clock.format(x.uploaded))
+  a.classList.toggle('follow',x.kind!=='new')
+  mark(a,deskTime())
   const group=x.group.filter(y=>y.t<=+$('seek').value)
   const n=new Set(group.map(y=>y.pkg)).size
-  if(group.length===1)a.className=''
+
   node(a,'small',[group.length>1&&{new:'Först i gruppen',detail:'Möjlig ny uppgift',repeat:'Upprepning'}[x.kind],n>1?n+' medier':'',warnings(x)].filter(Boolean).join(' · '))
   interactive(a,()=>inspect(group))
 }
@@ -216,6 +226,7 @@ function draw(){
     if(!rows.length)node(stack,'small','Inga pushar i urvalet')
   })
   board.scrollLeft=scroll
+  fit()
 }
 function pause(){clearInterval(timer);timer=null;$('play').textContent='▷ Spela upp'}
 const seek=$('seek')
@@ -237,7 +248,8 @@ $('finish').onclick=()=>{pause();seek.value=seek.max;refreshLive();draw()}
 function showView(){
   pause()
   Array.from($('tabs').children).forEach((b,i)=>b.classList.toggle('on',i===view))
-  $('filters').hidden=view===4
+  $('infoBtn').textContent=view?'Flöde':'Info'
+  $('toolbar').hidden=$('settings').hidden
   $('sources').hidden=view!==4
   $('stream').hidden=view!==0
   $('events').hidden=view!==1
@@ -277,6 +289,8 @@ function render(){
     (!from||date(x).slice(0,10)>=from)&&(!to||date(x).slice(0,10)<=to)&&
     (!q||[x.title,x.body,x.app,x.pkg].some(t=>t.toLowerCase().includes(q))))
   showView()
+  $('filterBtn').textContent=(q||from||to||medium.value||$('start').value||$('end').value||$('region').value!=='5'||$('quality').selectedIndex)?'Filter •':'Filter'
+  monitor()
   const stats=new Map(),hours=Array(24).fill(0)
   let breaking=0
   for(const x of filtered){
@@ -324,11 +338,13 @@ function disconnect(message=''){
   $('content').replaceChildren()
   liveButton.textContent='Anslut live'
   statusLine.textContent=message
+  $('errors').textContent=message
   if(source.selectedIndex===3)source.selectedIndex=1
   update()
 }
 function connect(){
   if(session){disconnect();return}
+  $('errors').textContent=''
   const box=modal('Anslut live')
   node(box,'p','Ange läsnyckeln PC_READ. Den skickas till pushcollector-api.wackner.workers.dev och hålls bara i minnet tills du kopplar från eller laddar om sidan.')
   node(box,'p','Visar de 100 senast uppladdade pusharna och nya poster var tionde sekund. Välj Kombinerat för att också se ditt lokala arkiv.')
@@ -346,13 +362,14 @@ function connect(){
     input.value=''
     if(!/^[!-~]{20,}$/.test(key)){
       statusLine.textContent='Kontrollera läsnyckeln. Minst 20 synliga ASCII-tecken krävs.'
+      $('errors').textContent=statusLine.textContent
       $('modal').close();return
     }
     $('modal').close()
     session={key,after:full.checked?0:null,abort:new AbortController()}
     liveButton.textContent='Koppla från'
     statusLine.textContent='Ansluter…'
-    source.selectedIndex=3;view=0;update();reset()
+    panels(null);source.selectedIndex=3;view=0;update();reset()
     poll(session)
   }
 }
@@ -389,9 +406,13 @@ async function poll(s){
     if(session!==s)return
     if(response.status===401){disconnect('Läsnyckeln nekades. Kontrollera PC_READ och anslut igen.');return}
     if(!response.ok)throw Error()
-    const {rows,after}=await response.json()
+    const {rows,after,phone,now}=await response.json()
     if(session!==s)return
     if(!Array.isArray(rows)||!Number.isSafeInteger(after)||after<(s.after??0))throw Error()
+    s.checked=Date.now()
+    s.offset=Number.isFinite(now)?now-s.checked:0
+    s.phone=phone
+    s.failed=false
     if(rows.length){
       const names=new Map([...Object.entries({
   "se.svt.svti.android.nyhetsapp": "SVT Nyheter",
@@ -436,11 +457,13 @@ async function poll(s){
     if([0,3].includes(source.selectedIndex))refreshLive()
     statusLine.textContent='● Live · '+live.length+' pushar · kontrollerat '+clock.format(Date.now())+(pending&&[0,3].includes(source.selectedIndex)?' · nya poster väntar på Senaste':'')
   }catch{
+    if(session===s)s.failed=true
     if(session===s)statusLine.textContent='Ingen kontakt med liveflödet. Försöker igen om 10 sekunder.'
   }finally{
     clearTimeout(timeout)
     s.abort.signal.removeEventListener('abort',abort)
     s.busy=false
+    monitor()
     if(session===s&&!document.hidden)s.timeout=setTimeout(()=>poll(s),wait)
   }
 }
@@ -456,6 +479,7 @@ function update(){
   const selectedApp=medium.value
   const merged=merge(live,local)
   all=[merged,demo,local,live][source.selectedIndex]
+  for(const x of all)if(omni(x)&&x.app===x.pkg)x.app=/ekonomi/i.test(x.pkg)?'Omni Ekonomi':'Omni'
   cluster()
   const minutes=new Map()
   bursts.clear()
@@ -528,5 +552,91 @@ try{
   local=merge([],await transaction('readonly',s=>s.getAll()))
   $('import').disabled=$('clear').disabled=false
 }catch{$('errors').textContent='Lokal lagring är spärrad. '}
+function fit(){
+  const board=$('board')
+  if(!board.hidden)board.style.height=Math.max(330,innerHeight-board.getBoundingClientRect().top-scrollY-10)+'px'
+}
+function deskTime(){
+  return Date.now()+([0,3].includes(source.selectedIndex)?session?.offset||0:0)
+}
+function mark(a,now){
+  const age=now-Number(a.dataset.time)
+  const tone=age<0?'future':age>=180000?'old':age<15000?'hot':age<60000?'fresh':'warm'
+  if(a.dataset.tone!==tone)a.dataset.tone=tone
+}
+function monitor(){
+  const s=session, now=Date.now(), phone=s?.phone
+  const age=phone?Math.max(0,now+s.offset-phone.seen):0
+  const mode=['Kombinerat','Demo','Lokalt','Live'][source.selectedIndex]
+  const checked=s?.checked?' · Kontrollerat '+clock.format(s.checked).slice(11):''
+  const latest=all[0]?' · Senaste push '+date(all[0]).slice(11):''
+  const text=mode+latest+checked+(seek.value!==seek.max?' · Historisk vy':'')
+  if($('monitor').textContent!==text)$('monitor').textContent=text
+  $('health').textContent=phone?'Telefon · '+clock.format(phone.seen)+' · '+(phone.connected?'Lyssnare ansluten':'Frånkopplad'):'Inget livstecken från telefonen ännu'
+  const warning=!s?'':s.failed||(s.checked&&now-s.checked>35000)?'Ingen kontakt med servern':
+    !s.checked?'':!phone?'Väntar på livstecken från Mobil 0.8':
+    !phone.connected?'Telefonens notislyssnare är frånkopplad':
+    age>=300000?'Telefonen har inte hörts av på '+Math.floor(age/60000)+' minuter':''
+  const alarm=$('alarm')
+  if(alarm.textContent!==warning){alarm.textContent=warning;alarm.hidden=!warning;fit()}
+  $('monitor').classList.toggle('online',!!s?.checked&&!warning&&[0,3].includes(source.selectedIndex))
+}
+$('info').append($('report'))
+$('settings').firstElementChild.append($('guide'),$('add'))
+const mediaButton=node($('settings').firstElementChild,'button','Medier och regioner')
+mediaButton.onclick=()=>{
+  const box=modal('Medier och regioner')
+  node(box,'p','Gäller alla pushar från appen i den här webbläsaren. Automatiskt behåller uppdelningen av bland annat SR och SVT.')
+  const choices=new Map(overrides)
+  for(const [pkg,name] of [...new Map(all.map(x=>[x.pkg,x.app]))].sort((a,b)=>a[1].localeCompare(b[1],'sv'))){
+    const label=node(box,'label',name)
+    const list=node(label,'select','')
+    list.add(new Option('Automatiskt',''))
+    regions.forEach((r,i)=>{if(i!==5)list.add(new Option(r,i))})
+    list.value=choices.get(pkg)??''
+    list.onchange=()=>list.value===''?choices.delete(pkg):choices.set(pkg,+list.value)
+  }
+  node(box,'button','Spara').onclick=()=>{
+    overrides=choices
+    try{localStorage.pcRegions=JSON.stringify([...choices])}catch{$('notice').textContent='Valen gäller bara tills sidan laddas om.'}
+    $('modal').close()
+    render()
+  }
+}
+function panels(next){
+  for(const id of ['info','settings','filters']){
+    const el=$(id)
+    el.hidden=id!==next||!el.hidden
+    $(id==='filters'?'filterBtn':id+'Btn').setAttribute('aria-expanded',String(!el.hidden))
+  }
+  $('toolbar').hidden=$('settings').hidden
+  fit()
+}
+$('filterBtn').onclick=()=>panels('filters')
+$('settingsBtn').onclick=()=>panels('settings')
+$('infoBtn').onclick=()=>{
+  if(view){view=0;showView();panels(null)}
+  else panels('info')
+}
+$('full').hidden=!document.fullscreenEnabled
+$('full').onclick=async()=>{
+  try{
+    if(document.fullscreenElement)await document.exitFullscreen()
+    else {panels(null);await document.documentElement.requestFullscreen()}
+  }catch{$('errors').textContent='Helskärm kunde inte aktiveras.'}
+}
+document.onfullscreenchange=()=>{
+  $('full').textContent=document.fullscreenElement?'Avsluta helskärm':'Helskärm'
+  fit()
+}
+window.addEventListener('resize',fit)
+new ResizeObserver(fit).observe(document.querySelector('header'))
+setInterval(()=>{
+  if(document.hidden)return
+  monitor()
+  const now=deskTime()
+  for(const a of document.querySelectorAll('.stack article:not([data-tone="old"])'))mark(a,now)
+},1000)
+
 source.selectedIndex=1
 update()

@@ -1,0 +1,16 @@
+name: Publish signed Android 0.8.2
+on:
+  push:
+    branches: [publish/mobile-082]
+permissions:
+  contents: write
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+      - run: |
+          echo '02a166fb091c9dedb30c7fc1b59a6284e0ed9f30d684a9c2b6e9cdcb7a4ddf56  dist/PushCollector.apk' | sha256sum -c -
+          gh release create v0.8.2 dist/PushCollector.apk --target 995a034ae2aec84d6a25a7b7e3421351f9e87181 --title 'PushCollector Mobil 0.8.2' --notes 'Uppdatera Mobil utan avinstallation. Loggar batterinivå, laddning, Doze och batterisparläge.'
+        env:
+          GH_TOKEN: ${{ github.token }}

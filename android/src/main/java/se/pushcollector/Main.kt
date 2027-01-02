@@ -17,10 +17,10 @@ private val disk = Executors.newSingleThreadExecutor()
 private val network = Executors.newSingleThreadExecutor()
 private val Context.config get() = getSharedPreferences("collector", 0)
 
-private class Store(c: Context): SQLiteOpenHelper(c, "collector.db", null, 3) {
+private class Store(c: Context): SQLiteOpenHelper(c, "collector.db", null, 4) {
     override fun onCreate(db: SQLiteDatabase) {
         db.execSQL("CREATE TABLE queue(payload TEXT, sent INTEGER DEFAULT 0, created INTEGER, source TEXT)")
-        onUpgrade(db,1,3)
+        onUpgrade(db,1,4)
     }
     override fun onUpgrade(db: SQLiteDatabase, old: Int, new: Int) {
         if(old<2) {
@@ -28,6 +28,7 @@ private class Store(c: Context): SQLiteOpenHelper(c, "collector.db", null, 3) {
             db.execSQL("ALTER TABLE queue ADD COLUMN recovered INTEGER DEFAULT 0")
             db.execSQL("CREATE INDEX queue_match ON queue(source,posted)")
         }
+        if(old<4) db.execSQL("CREATE TABLE power(id INTEGER PRIMARY KEY AUTOINCREMENT,stamp INTEGER,payload TEXT,sent INTEGER DEFAULT 0)")
         if(old<3) db.execSQL("ALTER TABLE queue ADD COLUMN observed INTEGER")
     }
 }
@@ -145,20 +146,74 @@ private fun Context.sync(progress:(String)->Unit={},done: () -> Unit = {}) {
     }
 }
 // Run independently of the notification queue, including on quiet news days.
+private fun Context.recordPower() {
+    val c=applicationContext
+    val pm=c.getSystemService(android.os.PowerManager::class.java) ?: return
+    val battery=c.registerReceiver(null,IntentFilter(Intent.ACTION_BATTERY_CHANGED)) ?: return
+    val level=battery.getIntExtra("level",-1)
+    val scale=battery.getIntExtra("scale",0)
+    val plugged=battery.getIntExtra("plugged",-1)
+    if(scale<=0 || level !in 0..scale || plugged<0) return
+    val percent=100*level/scale
+    val status=battery.getIntExtra("status",1)
+    val idle=pm.isDeviceIdleMode
+    val saver=pm.isPowerSaveMode
+    val now=System.currentTimeMillis()
+    val state=JSONObject().put("percent",percent).put("plugged",plugged!=0)
+        .put("status",status).put("idle",idle).put("saver",saver)
+    val description=listOf("$percent %",if(plugged!=0)"Ström ansluten" else "Batteridrift",
+        when(status){2->"Laddar";5->"Fulladdad";else->"Laddar inte"},
+        if(idle)"Doze aktivt" else "Doze av",if(saver)"Batterisparläge på" else "Batterisparläge av")
+    val label=Health.time()+" · "+description.joinToString(" · ")
+    disk.execute {
+        try {
+            Store(c).use { store ->
+                val db=store.writableDatabase
+                val payload=state.toString()
+                val same=db.rawQuery("SELECT stamp,payload FROM power ORDER BY rowid DESC LIMIT 1",null).use {
+                    it.moveToFirst() && it.getString(1)==payload && now-it.getLong(0) in 0L..599999L
+                }
+                if(!same) {
+                    db.execSQL("INSERT INTO power(stamp,payload) VALUES(?,?)",arrayOf(now,payload))
+                    db.delete("power","stamp<?",arrayOf((now-604800000L).toString()))
+                    c.config.edit().putString("powerLabel",label).apply()
+                }
+            }
+        } catch(e:SQLiteException){ Health.record(c,"Kunde inte spara strömläge") }
+    }
+}
+
 private fun Context.heartbeat() {
     val c=applicationContext
-    network.execute {
+    c.recordPower()
+    // Enqueue behind the local sample, without waiting for network on the disk thread.
+    disk.execute { network.execute send@{
         val settings=c.config.all
-        val url=settings["url"] as? String ?: return@execute
-        val token=settings["token"] as? String ?: return@execute
-        if(url.isBlank() || token.isBlank()) return@execute
+        val url=settings["url"] as? String ?: return@send
+        val token=settings["token"] as? String ?: return@send
+        if(url.isBlank() || token.isBlank()) return@send
         try {
-            post(url,token,"heartbeat",JSONObject().put("connected",Health.online).toString())
+            val samples=org.json.JSONArray()
+            val ids=mutableListOf<Long>()
+            Store(c).use { store ->
+                store.readableDatabase.rawQuery("SELECT rowid,stamp,payload FROM power WHERE sent=0 ORDER BY rowid DESC LIMIT 40",null).use {
+                    while(it.moveToNext()){
+                        ids.add(it.getLong(0))
+                        samples.put(JSONObject(it.getString(2)).put("at",it.getLong(1)))
+                    }
+                }
+            }
+            val body=JSONObject().put("connected",Health.online)
+            if(ids.isNotEmpty())body.put("power",samples)
+            val reply=post(url,token,"heartbeat",body.toString())
             c.config.edit().putString("heartbeat",Health.time()).apply()
+            if(ids.isNotEmpty() && reply.optInt("stored",-1)==ids.size) {
+                Store(c).use { it.writableDatabase.execSQL("UPDATE power SET sent=1 WHERE rowid IN ("+ids.joinToString(",")+")") }
+            }
         } catch(e:Exception) {
             if(e !is HttpFailure || e.code!=404) Health.record(c,"Livstecken · "+problem(e))
         }
-    }
+    } }
 }
 class Retry: JobService() {
     override fun onStartJob(p: JobParameters): Boolean {
@@ -194,6 +249,19 @@ private object Health {
     }
 }
 class Listener: NotificationListenerService() {
+    private val changes=object:BroadcastReceiver(){
+        override fun onReceive(context:Context,intent:Intent){ context.recordPower() }
+    }
+    override fun onCreate(){
+        super.onCreate()
+        val filter=IntentFilter(Intent.ACTION_BATTERY_CHANGED)
+        filter.addAction(android.os.PowerManager.ACTION_DEVICE_IDLE_MODE_CHANGED)
+        filter.addAction(android.os.PowerManager.ACTION_POWER_SAVE_MODE_CHANGED)
+        filter.addAction(Intent.ACTION_POWER_CONNECTED)
+        filter.addAction(Intent.ACTION_POWER_DISCONNECTED)
+        if(android.os.Build.VERSION.SDK_INT>=33)registerReceiver(changes,filter,Context.RECEIVER_NOT_EXPORTED)
+        else registerReceiver(changes,filter)
+    }
     override fun onListenerConnected() {
         super.onListenerConnected()
         Health.online=true
@@ -214,6 +282,7 @@ class Listener: NotificationListenerService() {
         Health.reconnect(this)
     }
     override fun onDestroy() {
+        unregisterReceiver(changes)
         if(Health.online) Health.record(this,"Tjänsten stoppades")
         timer.removeCallbacks(autoCheck)
         current=null
@@ -531,6 +600,7 @@ class Main: Activity() {
                 info.text = "Aktiva vid kontroll: "+config.getInt("activeCount",-1).let { if(it<0) "–" else it.toString() }+
                     "\nAutomatiska rensningsbegäranden: "+config.getInt("cleanTotal",0)+"\n"+
                     config.getString("lastClean","")+"\n"+config.getString("scan","")+"\nSenaste bakgrundskontroll: "+config.getString("check","–")+"\nSenast sparad: "+config.getString("last","–")+"\nNotisåtkomst "+(if(enabled) "beviljad" else "saknas")+
+                    "\nStrömläge · "+config.getString("powerLabel","–")+
                     "\nSenast bekräftade uppladdning · "+config.getString("lastUpload","–")+
                     "\nSenast bekräftade livstecken · "+config.getString("heartbeat","–")+
                     "\nLokalt: "+it.getInt(0)+"   I kö: "+it.getInt(1)+"\n"+config.getString("status","")

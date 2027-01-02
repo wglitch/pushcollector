@@ -56,6 +56,36 @@ const countries=[
   ['NHK','CNA'],['News24','Daily Nation'],['O Globo','Clarín'],['ABC Australia','RNZ']
 ]
 const localSVT=new Set('Småland Örebro Sörmland Jönköping Västerbotten Västernorrland Öst Dalarna Norrbotten Stockholm Blekinge Väst Uppsala Gävleborg Halland Helsingborg Jämtland Skåne Södertälje Värmland Västmanland'.split(' '))
+function mediaNames(){return new Map([...Object.entries({
+  "se.svt.svti.android.nyhetsapp": "SVT Nyheter",
+  "se.dn": "Dagens Nyheter",
+  "se.promedia.NA": "NA",
+  "se.svd.start": "Svenska Dagbladet",
+  "com.agens.android.vgsnarvei": "VG",
+  "se.aftonbladet.start": "Aftonbladet",
+  "com.adeprimo.gp": "Göteborgs-Posten",
+  "no.db.app": "Dagbladet",
+  "se.cookiecrew.NWT": "Nya Wermlands-Tidningen",
+  "mobi.mobiletech.apps.android.sydsvenskan": "Sydsvenskan",
+  "com.mecom.Berlingske": "Berlingske",
+  "se.expressen.launcher": "Expressen",
+  "se.mittmedia.blackcap.op": "ÖP",
+  "se.gotamedia.MinBarometern": "Barometern",
+  "se.mittmedia.blackcap.jp": "Jönköpings-Posten",
+  "se.promedia.VLT": "VLT",
+  "se.gotamedia.MinBT": "Borås Tidning",
+  "com.mywidz.mwp.hb.app.di.android": "Dagens Industri",
+  "no.nrk.mobil.app": "NRK",
+  "com.bskyb.skynews.android": "Sky News",
+  "com.bloomberg.android.plus": "Bloomberg",
+  "com.washingtonpost.android": "Washington Post",
+  "dk.dr.drnyheder": "DR Nyheder",
+  "com.cnn.mobile.android.phone": "CNN",
+  "com.aljazeera.mobile": "Al Jazeera",
+  "com.thomsonreuters.reuters": "Reuters",
+  "bbc.mobile.news.ww": "BBC",
+  "se.sr.android": "Sveriges Radio"
+}),...local.map(x=>[x.pkg,x.app])])}
 function omni(x){
   return /(^|[._-])omni(?:news|ekonomi)?([._-]|$)/i.test(x.pkg)||/^omni(?:$|[ .–-]|ekonomi)/i.test(x.app)
 }
@@ -216,7 +246,12 @@ function draw(){
     if(columns[i]){
       const btn=node(h,'button','•••');btn.title='Ändra '+c.name;btn.onclick=()=>edit(i)
     }
+    const jump=node(h,'button','↑ Senaste')
+    jump.hidden=true
     const stack=node(lane,'div','');stack.className='stack';stack.style.position='relative'
+    const showJump=()=>{jump.hidden=stack.scrollTop<5}
+    stack.addEventListener('scroll',showJump)
+    jump.onclick=()=>{stack.scrollTop=0;showJump()}
     let day=''
     for(const x of rows){
       const d=date(x).slice(0,10)
@@ -333,6 +368,7 @@ function disconnect(message=''){
     clearTimeout(session.timeout)
   }
   session=null
+  clearActivity()
   live=[];pending=false
   $('modal').close()
   $('content').replaceChildren()
@@ -415,36 +451,7 @@ async function poll(s){
     s.upload=lastUpload??Math.max(s.upload||0,...rows.map(x=>x.server_received||0))
     s.failed=false
     if(rows.length){
-      const names=new Map([...Object.entries({
-  "se.svt.svti.android.nyhetsapp": "SVT Nyheter",
-  "se.dn": "Dagens Nyheter",
-  "se.promedia.NA": "NA",
-  "se.svd.start": "Svenska Dagbladet",
-  "com.agens.android.vgsnarvei": "VG",
-  "se.aftonbladet.start": "Aftonbladet",
-  "com.adeprimo.gp": "Göteborgs-Posten",
-  "no.db.app": "Dagbladet",
-  "se.cookiecrew.NWT": "Nya Wermlands-Tidningen",
-  "mobi.mobiletech.apps.android.sydsvenskan": "Sydsvenskan",
-  "com.mecom.Berlingske": "Berlingske",
-  "se.expressen.launcher": "Expressen",
-  "se.mittmedia.blackcap.op": "ÖP",
-  "se.gotamedia.MinBarometern": "Barometern",
-  "se.mittmedia.blackcap.jp": "Jönköpings-Posten",
-  "se.promedia.VLT": "VLT",
-  "se.gotamedia.MinBT": "Borås Tidning",
-  "com.mywidz.mwp.hb.app.di.android": "Dagens Industri",
-  "no.nrk.mobil.app": "NRK",
-  "com.bskyb.skynews.android": "Sky News",
-  "com.bloomberg.android.plus": "Bloomberg",
-  "com.washingtonpost.android": "Washington Post",
-  "dk.dr.drnyheder": "DR Nyheder",
-  "com.cnn.mobile.android.phone": "CNN",
-  "com.aljazeera.mobile": "Al Jazeera",
-  "com.thomsonreuters.reuters": "Reuters",
-  "bbc.mobile.news.ww": "BBC",
-  "se.sr.android": "Sveriges Radio"
-}),...local.map(x=>[x.pkg,x.app])])
+      const names=mediaNames()
       const incoming=rows.map(x=>({
         id:x.id,t:x.received,pkg:x.package,app:x.app||names.get(x.package)||x.package,
         title:x.title||'',body:x.body||'',observed:x.observed,saved:x.saved,
@@ -608,6 +615,7 @@ mediaButton.onclick=()=>{
   }
 }
 function panels(next){
+  if(!$('info').hidden)clearActivity()
   for(const id of ['info','settings','filters']){
     const el=$(id)
     el.hidden=id!==next||!el.hidden
@@ -644,3 +652,124 @@ setInterval(()=>{
 
 source.selectedIndex=1
 update()
+const drift=node($('info'),'details','')
+const driftTitle=node(drift,'summary','Drift per medium och leveranstoppar')
+const diagnostics=node(drift,'div','')
+let revision=0,activityTimer
+function clearActivity(){
+  revision++
+  clearTimeout(activityTimer)
+  diagnostics.replaceChildren()
+  drift.open=false
+  driftTitle.textContent='Drift per medium och leveranstoppar'
+}
+function stamp(t){return t?clock.format(t).slice(5):'–'}
+function table(parent,head){
+  const wrap=node(parent,'div','')
+  wrap.className='diag'
+  const table=node(wrap,'table','')
+  const row=node(table,'tr','')
+  for(const name of head)node(row,'th',name)
+  return items=>{
+    const tr=node(table,'tr','')
+    for(const text of items)node(tr,'td',text)
+    return tr
+  }
+}
+function peaks(rows){
+  const found=[]
+  for(const [field,label] of [['t','Android'],['observed','Lyssnare'],['uploaded','Server']]){
+    const sorted=rows.filter(x=>x[field]).sort((a,b)=>a[field]-b[field])
+    // Keep the densest rolling minute of each overlapping series.
+    let start=0,previous
+    for(let i=0;i<sorted.length;i++){
+      while(sorted[i][field]-sorted[start][field]>=60000)start++
+      const n=i-start+1
+      if(n<5)continue
+      if(!previous||start>previous.end){
+        previous={field,label,sorted,start,end:i}
+        found.push(previous)
+      }else if(n>previous.end-previous.start+1)Object.assign(previous,{start,end:i})
+    }
+  }
+  return found.sort((a,b)=>b.sorted[b.end][b.field]-a.sorted[a.end][a.field])
+}
+function activityReport(rows,now,scope){
+  diagnostics.replaceChildren()
+  const byApp=new Map()
+  for(const x of rows.sort((a,b)=>b.t-a.t)){
+    if(!byApp.has(x.pkg))byApp.set(x.pkg,[])
+    byApp.get(x.pkg).push(x)
+  }
+  const hour=3600000
+  let flagged=0
+  node(diagnostics,'p',scope+' · '+rows.length+' pushar · '+stamp(now)+' · Stockholmstid. Endast medier med poster i underlaget visas.')
+  const refresh=node(diagnostics,'button','Uppdatera drift')
+  refresh.onclick=loadActivity
+  node(diagnostics,'p','Toppar med minst fem pushar inom 60 sekunder. Välj en topp för att jämföra tider. Androids tid visar när notisen publicerades på telefonen. Mediets sändningstid är okänd.')
+  const choices=node(diagnostics,'select','')
+  choices.setAttribute('aria-label','Leveranstoppar')
+  choices.add(new Option('Välj leveranstopp',''))
+  const list=peaks(rows)
+  for(const [i,p] of list.entries())choices.add(new Option(stamp(p.sorted[p.start][p.field])+' · '+p.label+' · '+(p.end-p.start+1)+' pushar',i))
+  if(!list.length)choices.options[0].text='Inga toppar i underlaget'
+  const detail=node(diagnostics,'div','')
+  choices.onchange=()=>{
+    detail.replaceChildren()
+    const p=list[choices.value]
+    if(!p)return
+    const subset=p.sorted.slice(p.start,p.end+1)
+    const span=key=>{
+      const times=subset.map(x=>x[key]).filter(Boolean)
+      return times.length<2?'–':Math.round((Math.max(...times)-Math.min(...times))/1000)+' s'
+    }
+    node(detail,'p','Tid från första till sista · Android '+span('t')+' · Lyssnare '+span('observed')+' · Server '+span('uploaded')+' · '+subset.filter(x=>x.recovered).length+' återlästa')
+    const add=table(detail,['Medium','Android','Lyssnare','Sparad','Server','Återläst'])
+    for(const x of subset)add([x.app,stamp(x.t),stamp(x.observed),stamp(x.saved),stamp(x.uploaded),x.recovered?'Ja':'Nej'])
+  }
+  node(diagnostics,'p','Gult markerar en ovanligt lång paus. Gränsen är fyra gånger medianen av de senaste 20 intervallen, minst två timmar. Minst tio intervall krävs. Även nätter och nyhetsläget påverkar.')
+  const add=table(diagnostics,['Medium','Senaste notis','Senaste uppladdning','1 h','24 h','Paus'])
+  for(const items of [...byApp.values()].reverse()){
+    const x=items[0],age=Math.max(0,now-x.t)
+    const gaps=items.slice(1,21).map((y,i)=>items[i].t-y.t).sort((a,b)=>a-b)
+    const mid=Math.floor(gaps.length/2)
+    const median=(gaps[mid]+gaps[Math.floor((gaps.length-1)/2)])/2
+    const quiet=gaps.length>=10&&age>=Math.max(2*hour,4*median)
+    const count=h=>items.filter(y=>y.t>=now-h*hour).length
+    const tr=add([x.app,stamp(x.t),stamp(Math.max(...items.map(y=>y.uploaded||0))),count(1),count(24),(quiet?'⚠ ':'')+Math.floor(age/hour)+' h '+Math.floor(age/60000%60)+' min'])
+    if(quiet){tr.className='quiet';flagged++}
+  }
+  driftTitle.textContent='Drift per medium och leveranstoppar · '+flagged+(flagged===1?' ovanligt tyst':' ovanligt tysta')
+}
+async function loadActivity(){
+  const s=session, id=++revision
+  clearTimeout(activityTimer)
+  if(!s){
+    activityReport([...all],Date.now(),'Vald datakälla · anslut live för serverhistorik')
+    return
+  }
+  if(!diagnostics.children.length)diagnostics.textContent='Hämtar tider…'
+  try{
+    const response=await fetch(endpoint.replace('/pushes','/activity'),{
+      headers:{Authorization:'Bearer '+s.key},cache:'no-store',credentials:'omit',
+      redirect:'error',referrerPolicy:'no-referrer',signal:s.abort.signal
+    })
+    if(!response.ok)throw Error()
+    const data=await response.json()
+    if(id!==revision||session!==s)return
+    const names=mediaNames()
+    const rows=data.rows.map(x=>{
+      const row={pkg:x.package,app:x.app||names.get(x.package)||x.package,t:x.received,observed:x.observed,saved:x.saved,uploaded:x.server_received,recovered:x.recovered===1}
+      if(omni(row)&&row.app===row.pkg)row.app='Omni'
+      return row
+    })
+    activityReport(rows,data.now,data.limited?'Live · senaste 3 000 uppladdade poster':'Live · alla uppladdade poster')
+  }catch{
+    if(id!==revision)return
+    diagnostics.textContent='Kunde inte hämta driftdata. Försöker igen om två minuter.'
+  }
+  activityTimer=setTimeout(()=>{
+    if(drift.open&&!$('info').hidden&&!document.hidden&&!diagnostics.querySelector('select')?.value)loadActivity()
+  },120000)
+}
+drift.ontoggle=()=>{if(drift.open)loadActivity();else clearActivity()}

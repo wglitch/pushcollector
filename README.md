@@ -99,3 +99,9 @@ Stoppa tjänsten vid flytt, kopiera hela PC_DATA säkert och starta samma kod me
 Filter öppnar urvalet. Info visar händelser, statistik, arkiv och anslutning. Under Inställningar finns historisk uppspelning, CSV-import, kolumner och lokala regionval per app. Helskärm visas i webbläsare med stöd för funktionen. Notistiden styr färgen under de första tre minuterna. Grupperingen är en uppskattning.
 
 Mobil 0.8 skickar lyssnarstatus vid anslutning, frånkoppling och normalt varannan minut. Cloudflare sparar bara senaste status för en telefon i collector_health, som skapas automatiskt. Efter fem minuter utan vare sig ny uppladdning eller livstecken visas en varning. En uttrycklig frånkoppling visas även vid uppladdningar. Info visar serverns tider för båda signalerna. Mobil 0.8.1 uppdaterar motsvarande bekräftelsetider på skärmen. Androids viloläge kan försena signalen. Ett livstecken garanterar inte att varje nyhetsapp levererar notiser. Äldre appar och den fristående Python-servern saknar stöd för livstecken.
+
+## Drift per medium och leveranstoppar
+
+Öppna Info och välj Drift per medium och leveranstoppar. Med liveanslutning hämtas tidsuppgifter för de senaste 3 000 uppladdade posterna via /api/activity med PC_READ. Underlaget är fristående från kolumnfilter och hundrapostersgränsen. Tysta medier utan några poster i underlaget kan inte identifieras. Tim- och dygnstal kan vara ofullständiga. Gult är en ledtråd baserad på pauser mellan notiser, ingen säker feldiagnos.
+
+Jämför Androids publiceringstid, lyssnarens observation, lokal lagring och serverns mottagning för en vald minut. Serverns tid avser första lagringen av ett unikt id. Om alla tider ligger nära varandra går det inte att avgöra när redaktionen skickade pushen. Klockskillnader mellan telefon och server kan påverka jämförelsen.

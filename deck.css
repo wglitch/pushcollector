@@ -63,3 +63,12 @@ header [aria-expanded=true],#liveButton{color:#b4fa95;border-color:#516e50}
 @media(max-width:980px){header strong{margin-right:auto}#monitor{order:6;width:100%}header{flex-wrap:wrap}}
 @media(max-width:600px){header strong{font-size:18px}header button{padding:6px 8px}#monitor{font-size:12px}.lane{flex-basis:94vw}#report{display:block}}
 @media(prefers-reduced-motion:reduce){.stack article{transition:none}}
+#info details{margin:8px 0}
+#info summary{font-weight:600;color:#b9e8ff}
+.diag{overflow:auto;max-height:42vh;margin:10px 0}
+.diag table{border-collapse:collapse;font-variant-numeric:tabular-nums;width:100%;text-align:left;white-space:nowrap}
+.diag th,.diag td{padding:7px 10px;border-bottom:1px solid #344050}
+.diag th{position:sticky;top:0;background:#223041}
+.diag .quiet{color:#ffd994;background:#412e1e}
+.lane h2 button[hidden]{display:none}
+.lane h2 button:last-child{color:#aff487;margin-left:0}

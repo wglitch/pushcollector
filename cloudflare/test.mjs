@@ -70,4 +70,13 @@ assert.equal(check.rows.length,0)
 assert.ok(check.lastUpload>=before && check.lastUpload<=check.now)
 await call(path,env.PC_WRITE,409,{...historical,title:'conflict'})
 assert.equal((await call(path,env.PC_READ,200)).lastUpload,check.lastUpload)
+await call('/api/activity',env.PC_WRITE,401)
+const peak=Array.from({length:26},(_,i)=>({...d,id:crypto.randomUUID(),received:Date.now()+i*1000}))
+for(const part of [peak.slice(0,20),peak.slice(20,25),peak.slice(25)]){
+  assert.equal((await call('/api/batch',env.PC_WRITE,201,part)).accepted.length,part.length)
+}
+const activity=await call('/api/activity',env.PC_READ,200)
+assert.equal(activity.rows.length,48)
+assert.equal(activity.rows[0].received,peak[25].received)
+assert.ok(!('title' in activity.rows[0])&&!('body' in activity.rows[0]))
 console.log('OK')

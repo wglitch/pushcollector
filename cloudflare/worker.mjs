@@ -18,7 +18,8 @@ export default {
     const reply = (data,status=200) => Response.json(data,{status,headers})
     const error = (message,status) => reply({error:message},status)
     if (url.protocol !== 'https:') return error('HTTPS required',400)
-    if (url.pathname === '/api/pushes' && method === 'OPTIONS')
+    const activity=url.pathname==='/api/activity'
+    if ((activity||url.pathname === '/api/pushes') && method === 'OPTIONS')
       return new Response(null,{status:204,headers})
     if (!env.DB) return error('D1 binding DB missing',503)
     const issues=[]
@@ -44,10 +45,14 @@ export default {
       const batch=url.pathname==='/api/batch'
       const heartbeat=url.pathname==='/api/heartbeat'
       const test=url.pathname==='/api/test'
-      if (url.pathname!=='/api/pushes' && !(method==='POST' && (batch||test||heartbeat))) return error('Not found',404)
+      if (!(activity&&method==='GET') && url.pathname!=='/api/pushes' && !(method==='POST' && (batch||test||heartbeat))) return error('Not found',404)
       if (!['GET','POST'].includes(method)) return error('Method not allowed',405)
       const key = method==='GET' ? env.PC_READ : env.PC_WRITE
       if (request.headers.get('Authorization')!=='Bearer '+key) return error('Unauthorized',401)
+      if(activity){
+        const {results}=await env.DB.prepare('SELECT package,app,received,observed,saved,server_received,recovered FROM pushes ORDER BY seq DESC LIMIT 3001').all()
+        return reply({rows:results.slice(0,3000),limited:results.length>3000,now:Date.now()})
+      }
       if(heartbeat) {
         if(Number(request.headers.get('Content-Length'))>128) return error('Too large',413)
         const data=await request.json().catch(()=>null)

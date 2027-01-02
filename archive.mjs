@@ -442,11 +442,12 @@ async function poll(s){
     if(session!==s)return
     if(response.status===401){disconnect('Läsnyckeln nekades. Kontrollera PC_READ och anslut igen.');return}
     if(!response.ok)throw Error()
-    const {rows,after,phone,now,lastUpload}=await response.json()
+    const {rows,after,phone,now,lastUpload,power}=await response.json()
     if(session!==s)return
     if(!Array.isArray(rows)||!Number.isSafeInteger(after)||after<(s.after??0))throw Error()
     s.checked=Date.now()
     s.offset=Number.isFinite(now)?now-s.checked:0
+    s.power=power
     s.phone=phone
     s.upload=lastUpload??Math.max(s.upload||0,...rows.map(x=>x.server_received||0))
     s.failed=false
@@ -572,6 +573,11 @@ function mark(a,now){
   const tone=age<0?'future':age>=180000?'old':age<15000?'hot':age<60000?'fresh':'warm'
   if(a.dataset.tone!==tone)a.dataset.tone=tone
 }
+const powerLine=node($('info'),'div','')
+function powerText(x){
+  const charging=['','Okänd laddstatus','Laddar','Urladdning','Laddar inte','Fulladdad'][x.status]
+  return [x.percent+' %',x.plugged?'Ström ansluten':'Batteridrift',charging,x.idle?'Doze aktivt':'Doze av',x.saver?'Batterisparläge på':'Batterisparläge av'].join(' · ')
+}
 function monitor(){
   const s=session, now=Date.now(), phone=s?.phone
   const contact=Math.max(s?.upload||0,phone?.seen||0)
@@ -584,6 +590,7 @@ function monitor(){
   const upload=s?.upload?clock.format(s.upload):'saknas'
   const beat=phone?clock.format(phone.seen)+' · '+(phone.connected?'Lyssnare ansluten vid kontrollen':'Frånkopplad'):'saknas'
   $('health').textContent='Senaste uppladdning · '+upload+' · Separat livstecken · '+beat
+  powerLine.textContent=s?.power?'Strömläge '+stamp(s.power.measured)+' · '+powerText(s.power):s?'Ingen strömmätning ännu · kräver Mobil 0.8.2':''
   const warning=!s?'':s.failed||(s.checked&&now-s.checked>35000)?'Ingen kontakt med servern':
     !s.checked?'':!contact?'Väntar på kontakt med telefonen':
     phone&&!phone.connected?'Telefonens notislyssnare är frånkopplad':
@@ -694,7 +701,7 @@ function peaks(rows){
   }
   return found.sort((a,b)=>b.sorted[b.end][b.field]-a.sorted[a.end][a.field])
 }
-function activityReport(rows,now,scope){
+function activityReport(rows,now,scope,power=[]){
   diagnostics.replaceChildren()
   const byApp=new Map()
   for(const x of rows.sort((a,b)=>b.t-a.t)){
@@ -706,6 +713,16 @@ function activityReport(rows,now,scope){
   node(diagnostics,'p',scope+' · '+rows.length+' pushar · '+stamp(now)+' · Stockholmstid. Endast medier med poster i underlaget visas.')
   const refresh=node(diagnostics,'button','Uppdatera drift')
   refresh.onclick=loadActivity
+  if(power.length){
+    const history=node(diagnostics,'details','')
+    node(history,'summary','Strömhistorik · '+power.length+' mätningar')
+    node(history,'p','Telefonens mättid och serverns mottagningstid visas separat. Luckor kan uppstå i vila. En utebliven mätning visar inte om Doze var aktivt.')
+    history.ontoggle=()=>{
+      if(!history.open||history.querySelector('table'))return
+      const add=table(history,['Mätt','Strömläge','Mottaget'])
+      for(const x of power)add([stamp(x.measured),powerText(x),stamp(x.stored)])
+    }
+  }
   node(diagnostics,'p','Toppar med minst fem pushar inom 60 sekunder. Välj en topp för att jämföra tider. Androids tid visar när notisen publicerades på telefonen. Mediets sändningstid är okänd.')
   const choices=node(diagnostics,'select','')
   choices.setAttribute('aria-label','Leveranstoppar')
@@ -719,6 +736,13 @@ function activityReport(rows,now,scope){
     const p=list[choices.value]
     if(!p)return
     const subset=p.sorted.slice(p.start,p.end+1)
+    const start=p.sorted[p.start][p.field]
+    const before=power.find(x=>x.measured<=start)
+    const after=power.filter(x=>x.measured>start).at(-1)
+    if(power.length){
+      node(detail,'p',before?'Senaste mätning före toppen · '+stamp(before.measured)+' · '+powerText(before):'Ingen tidigare strömmätning')
+      if(after)node(detail,'p','Nästa mätning · '+stamp(after.measured)+' · '+powerText(after))
+    }
     const span=key=>{
       const times=subset.map(x=>x[key]).filter(Boolean)
       return times.length<2?'–':Math.round((Math.max(...times)-Math.min(...times))/1000)+' s'
@@ -763,13 +787,13 @@ async function loadActivity(){
       if(omni(row)&&row.app===row.pkg)row.app='Omni'
       return row
     })
-    activityReport(rows,data.now,data.limited?'Live · senaste 3 000 uppladdade poster':'Live · alla uppladdade poster')
+    activityReport(rows,data.now,data.limited?'Live · senaste 3 000 uppladdade poster':'Live · alla uppladdade poster',data.power)
   }catch{
     if(id!==revision)return
     diagnostics.textContent='Kunde inte hämta driftdata. Försöker igen om två minuter.'
   }
   activityTimer=setTimeout(()=>{
-    if(drift.open&&!$('info').hidden&&!document.hidden&&!diagnostics.querySelector('select')?.value)loadActivity()
+    if(drift.open&&!$('info').hidden&&!document.hidden&&!diagnostics.querySelector('details[open]')&&!diagnostics.querySelector('select')?.value)loadActivity()
   },120000)
 }
 drift.ontoggle=()=>{if(drift.open)loadActivity();else clearActivity()}

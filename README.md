@@ -1,4 +1,4 @@
-# PushCollector Mobil 0.8.1
+# PushCollector Mobil 0.8.2
 
 Exportera hela arkivet före uppdatering. Testa anslutning kontrollerar PC_WRITE och databasåtkomst i Cloudflare utan att skicka notiser. Spara och synka skickar även äldre köade poster. Nya notiser samlas normalt i tio sekunder och skickas i grupper om högst 20. Endast bekräftade id:n markeras som skickade. Avvisade poster stannar i kön. Äldre servrar utan /api/batch kan ta emot en post i taget och saknar anslutningstest.
 
@@ -105,3 +105,9 @@ Mobil 0.8 skickar lyssnarstatus vid anslutning, frånkoppling och normalt varann
 Öppna Info och välj Drift per medium och leveranstoppar. Med liveanslutning hämtas tidsuppgifter för de senaste 3 000 uppladdade posterna via /api/activity med PC_READ. Underlaget är fristående från kolumnfilter och hundrapostersgränsen. Tysta medier utan några poster i underlaget kan inte identifieras. Tim- och dygnstal kan vara ofullständiga. Gult är en ledtråd baserad på pauser mellan notiser, ingen säker feldiagnos.
 
 Jämför Androids publiceringstid, lyssnarens observation, lokal lagring och serverns mottagning för en vald minut. Serverns tid avser första lagringen av ett unikt id. Om alla tider ligger nära varandra går det inte att avgöra när redaktionen skickade pushen. Klockskillnader mellan telefon och server kan påverka jämförelsen.
+
+## Strömläge i Mobil 0.8.2
+
+Vid anslutning och livstecken samt Androids signaler om ändrat strömläge läser appen batterinivå, ansluten ström, laddstatus, Doze (isDeviceIdleMode) och batterisparläge. Den sparar förändringar och normalt ett prov var tionde minut vid oförändrat läge. Inga extra väckningar eller behörigheter behövs. ZTE:s egna begränsningar och lätt vila syns inte direkt i Doze-värdet.
+
+Mätningar stannar lokalt tills livstecknet bekräftats av Cloudflare, högst sju dagar vid löpande insamling. Appen skickar upp till 40 mätningar per livstecken. Äldre mätningar rensas vid nya mätningar. Servern skapar power_log automatiskt. PC_READ krävs för att läsa värdena. Info visar senaste mätningen. Under Drift per medium och leveranstoppar visas upp till 3 000 mätningar och mättiderna runt vald topp. Mättider kan saknas under sömn och visar när appen kunde observera tillståndet.

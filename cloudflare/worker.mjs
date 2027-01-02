@@ -49,19 +49,44 @@ export default {
       if (!['GET','POST'].includes(method)) return error('Method not allowed',405)
       const key = method==='GET' ? env.PC_READ : env.PC_WRITE
       if (request.headers.get('Authorization')!=='Bearer '+key) return error('Unauthorized',401)
+      async function powerHistory(limit){
+        try {
+          const {results}=await env.DB.prepare('SELECT * FROM power_log WHERE stored>=? ORDER BY measured DESC LIMIT ?').bind(Date.now()-604800000,limit).all()
+          return results
+        } catch(e) {
+          if(!String(e).includes('no such table')) throw e
+          return []
+        }
+      }
       if(activity){
         const {results}=await env.DB.prepare('SELECT package,app,received,observed,saved,server_received,recovered FROM pushes ORDER BY seq DESC LIMIT 3001').all()
-        return reply({rows:results.slice(0,3000),limited:results.length>3000,now:Date.now()})
+        return reply({power:await powerHistory(3000),rows:results.slice(0,3000),limited:results.length>3000,now:Date.now()})
       }
       if(heartbeat) {
-        if(Number(request.headers.get('Content-Length'))>128) return error('Too large',413)
-        const data=await request.json().catch(()=>null)
+        if(Number(request.headers.get('Content-Length'))>8192) return error('Too large',413)
+        const raw=await request.text()
+        if(raw.length>8192)return error('Too large',413)
+        let data
+        try{data=JSON.parse(raw)}catch{return error('Invalid heartbeat',400)}
         if(typeof data?.connected!=='boolean') return error('Invalid heartbeat',400)
-        await env.DB.batch([
+        const samples=data.power??[]
+        if(!Array.isArray(samples)||samples.length>40||samples.some(x=>
+          !timestamp(x?.at)||!Number.isInteger(x.percent)||x.percent<0||x.percent>100||
+          ![1,2,3,4,5].includes(x.status)||![x.plugged,x.idle,x.saver].every(v=>typeof v==='boolean')
+        ))return error('Invalid power sample',400)
+        const now=Date.now()
+        const statements=[
           env.DB.prepare('CREATE TABLE IF NOT EXISTS collector_health (id INTEGER PRIMARY KEY, seen INTEGER, connected INTEGER)'),
-          env.DB.prepare('INSERT OR REPLACE INTO collector_health VALUES(1,?,?)').bind(Date.now(),Number(data.connected))
-        ])
-        return reply({status:'OK'})
+          env.DB.prepare('INSERT OR REPLACE INTO collector_health VALUES(1,?,?)').bind(now,Number(data.connected))
+        ]
+        if(samples.length){
+          statements.push(env.DB.prepare('CREATE TABLE IF NOT EXISTS power_log(measured INTEGER PRIMARY KEY,stored INTEGER,percent INTEGER,plugged INTEGER,status INTEGER,idle INTEGER,saver INTEGER)'))
+          for(const x of samples)statements.push(env.DB.prepare('INSERT OR IGNORE INTO power_log VALUES(?,?,?,?,?,?,?)')
+            .bind(x.at,now,x.percent,+x.plugged,x.status,+x.idle,+x.saver))
+          statements.push(env.DB.prepare('DELETE FROM power_log WHERE measured<?').bind(now-604800000))
+        }
+        await env.DB.batch(statements)
+        return reply({status:'OK',stored:samples.length})
       }
       if(test) {
         await env.DB.prepare('SELECT seq FROM pushes LIMIT 1').first()
@@ -84,7 +109,7 @@ export default {
         }
         // Independent of the page cursor, including while loading old history.
         const last=await env.DB.prepare('SELECT server_received FROM pushes ORDER BY seq DESC LIMIT 1').first()
-        return reply({phone,lastUpload:last?.server_received??null,now:Date.now(),rows:results,after:results.at(-1)?.seq??Number(after)})
+        return reply({phone,power:(await powerHistory(1))[0]??null,lastUpload:last?.server_received??null,now:Date.now(),rows:results,after:results.at(-1)?.seq??Number(after)})
       }
       if (!request.headers.get('Content-Type')?.toLowerCase().startsWith('application/json'))
         return error('Expected JSON',415)
